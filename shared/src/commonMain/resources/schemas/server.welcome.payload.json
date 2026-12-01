@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/server.welcome.payload.json",
+  "type": "object",
+  "required": ["ok"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "serverVersion": { "type": "string" },
+    "heartbeatMs": { "type": "integer", "default": 5000 },
+    "commandRegistryVersion": { "type": "integer" },
+    "telemetryIntervalMs": { "type": "integer" }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/envelope.schema.json",
+  "title": "PhantomControl Envelope v1",
+  "type": "object",
+  "required": ["v", "type", "msgId", "ts"],
+  "properties": {
+    "v": { "const": 1 },
+    "type": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)*$" },
+    "msgId": { "type": "string", "format": "uuid" },
+    "replyTo": { "type": "string", "format": "uuid" },
+    "deviceId": { "type": "string" },
+    "ts": { "type": "integer" },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false
+}
