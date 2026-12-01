@@ -1,10 +1,16 @@
 package pc.core
 
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
@@ -18,6 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.builtins.ListSerializer
 import pc.shared.protocol.AgentHello
 import pc.shared.protocol.AgentPong
 import pc.shared.protocol.CmdResult
@@ -28,11 +35,13 @@ import pc.shared.protocol.PcError
 import pc.shared.protocol.ProtocolViolationException
 import pc.shared.protocol.ServerPing
 import pc.shared.protocol.ServerWelcome
+import pc.shared.protocol.ShellExecArgs
 import java.util.UUID
 
 /**
  * 幻控桌面端 Ktor WebSocket 伺服器：
  * - 路由 `/pc` 接受 Android Agent 連線。
+ * - 路由 `/api/devices` 與 `/api/devices/{deviceId}/shell` 提供本機 CLI／MCP 控制端點（同樣以 Token 驗證）。
  * - 第一幀強制驗證 `agent.hello` 與 Token；失敗回傳 `PcError(auth_denied)` 並以 close code `4401` 斷開。
  * - 驗證通過後回覆 `server.welcome` 並於 [DeviceManager] 登記為 `ONLINE`。
  * - 每條連線獨立啟動心跳協程，每 [heartbeatIntervalMs] 送 `server.ping`，超過 [heartbeatTimeoutMs] 無 pong 標記 `OFFLINE`（不主動斷線）。
@@ -40,13 +49,14 @@ import java.util.UUID
 class PcServer(
     val tokenStore: TokenStore = TokenStore(),
     val deviceManager: DeviceManager = DeviceManager(),
+    val commandRouter: CommandRouter = CommandRouter(deviceManager),
     val config: ServerConfig = ServerConfig(),
     private val heartbeatIntervalMs: Long = DEFAULT_HEARTBEAT_INTERVAL_MS,
     private val heartbeatTimeoutMs: Long = DEFAULT_HEARTBEAT_TIMEOUT_MS,
     private val serverVersion: String = SERVER_VERSION,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val onCmdResult: (CmdResult) -> Unit = {},
+    private val onCmdResult: (CmdResult) -> Unit = { commandRouter.onResult(it) },
 ) {
     private var engine: EmbeddedServer<*, *>? = null
 
@@ -78,11 +88,51 @@ class PcServer(
     }
 
     /**
-     * 將 `/pc` WebSocket 路由掛載至指定的 Ktor [Application]（供實機啟動與 `testApplication` 共用）。
+     * 將 `/pc` WebSocket 與本機控制 API 路由掛載至指定的 Ktor [Application]。
      */
     fun configureApplication(application: Application) {
         application.install(WebSockets)
         application.routing {
+            get(API_DEVICES_PATH) {
+                val token = call.request.headers[HEADER_TOKEN].orEmpty()
+                if (!tokenStore.verify(token)) {
+                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
+                    return@get
+                }
+                val body = EnvelopeCodec.json.encodeToString(
+                    ListSerializer(DeviceSnapshot.serializer()),
+                    deviceManager.listDevices(),
+                )
+                call.respondText(body, ContentType.Application.Json)
+            }
+
+            post("/api/devices/{deviceId}/shell") {
+                val token = call.request.headers[HEADER_TOKEN].orEmpty()
+                if (!tokenStore.verify(token)) {
+                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
+                    return@post
+                }
+                val deviceId = call.parameters["deviceId"].orEmpty()
+                val rawBody = call.receiveText()
+                val args = runCatching {
+                    EnvelopeCodec.json.decodeFromString(ShellExecArgs.serializer(), rawBody)
+                }.getOrElse {
+                    call.respondText("Invalid ShellExecArgs", status = HttpStatusCode.BadRequest)
+                    return@post
+                }
+
+                val result = commandRouter.execShell(
+                    deviceId = deviceId,
+                    command = args.command,
+                    timeoutMs = args.timeoutMs ?: CommandRegistry.DEFAULT_TIMEOUT_MS,
+                )
+                val responseBody = EnvelopeCodec.json.encodeToString(
+                    ShellApiResponse.serializer(),
+                    ShellApiResponse.fromCmdResult(result),
+                )
+                call.respondText(responseBody, ContentType.Application.Json)
+            }
+
             webSocket(WS_PATH) {
                 val sendMutex = Mutex()
                 val sendSafe: suspend (String) -> Unit = { text ->
@@ -222,6 +272,8 @@ class PcServer(
 
     companion object {
         const val WS_PATH: String = "/pc"
+        const val API_DEVICES_PATH: String = "/api/devices"
+        const val HEADER_TOKEN: String = "X-PC-Token"
         const val SERVER_VERSION: String = "0.1.0"
         const val CLOSE_CODE_AUTH_DENIED: Short = 4401
         const val DEFAULT_HEARTBEAT_INTERVAL_MS: Long = 5_000L
