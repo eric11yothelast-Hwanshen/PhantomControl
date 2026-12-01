@@ -1,0 +1,31 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.kotlin/
+
+# Android
+local.properties
+*.apk
+*.aab
+*.keystore
+!debug.keystore
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Desktop
+desktop/app/build/
+jpackage/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets（Token 由執行期生成，不入庫）
+*.token
