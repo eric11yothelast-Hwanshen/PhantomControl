@@ -7,6 +7,9 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import pc.service.ShellResult
+import pc.shared.protocol.ApkInstallArgs
+import pc.shared.protocol.ApkInstallResult
+import pc.shared.protocol.AppClearCacheResult
 import pc.shared.protocol.AppOpsQueryResult
 import pc.shared.protocol.AppOpsSetArgs
 import pc.shared.protocol.AppPackageArgs
@@ -14,6 +17,9 @@ import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdRequest
 import pc.shared.protocol.CmdResult
 import pc.shared.protocol.CommandRegistry
+import pc.shared.protocol.DisplaySetArgs
+import pc.shared.protocol.DisplaySetResult
+import pc.shared.protocol.DisplaySnapshot
 import pc.shared.protocol.DndResult
 import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
@@ -32,6 +38,7 @@ import java.util.UUID
 class AgentCommandExecutor(
     private val execShell: suspend (command: String, timeoutMs: Int) -> ShellResult,
     private val detectCellularGen: suspend () -> String = { "unknown" },
+    private val streamAssembler: StreamAssembler? = null,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -40,6 +47,9 @@ class AgentCommandExecutor(
 
     @Volatile
     private var dndModeSnapshot: String? = null
+
+    @Volatile
+    private var displaySnapshot: DisplaySnapshot? = null
 
     suspend fun execute(request: CmdRequest, deviceId: String): CmdResult = when (request.cmd) {
         CommandRegistry.SHELL_EXEC -> handleShellExec(request, deviceId)
@@ -52,6 +62,9 @@ class AgentCommandExecutor(
         CommandRegistry.APP_FORCE_STOP -> handleAppForceStop(request, deviceId)
         CommandRegistry.APPOPS_QUERY -> handleAppOpsQuery(request, deviceId)
         CommandRegistry.APPOPS_SET -> handleAppOpsSet(request, deviceId)
+        CommandRegistry.APK_INSTALL -> handleApkInstall(request, deviceId)
+        CommandRegistry.APP_CLEAR_CACHE -> handleAppClearCache(request, deviceId)
+        CommandRegistry.DISPLAY_SET -> handleDisplaySet(request, deviceId)
         else -> errorResult(
             request = request,
             deviceId = deviceId,
@@ -282,6 +295,145 @@ class AgentCommandExecutor(
         }
     }
 
+    private suspend fun handleApkInstall(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<ApkInstallArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "apk.install 參數格式錯誤：${e.message}")
+        }
+
+        val assembler = streamAssembler
+            ?: return errorResult(request, deviceId, ErrorCodes.CAPABILITY_MISSING, "未初始化分塊重組器")
+
+        val assembly = assembler.consumeResult(args.streamId)
+        if (assembly == null || !assembly.ready || assembly.file == null) {
+            return errorResult(
+                request = request,
+                deviceId = deviceId,
+                code = ErrorCodes.PROTOCOL_VIOLATION,
+                message = assembly?.errorMessage ?: "找不到已校驗完成的 APK 分塊：${args.streamId}",
+            )
+        }
+
+        val apkFile = assembly.file
+        try {
+            val res = execShell("pm install -r -g -t ${apkFile.absolutePath}", request.timeoutMs.coerceAtLeast(60_000))
+            val (installed, sessionOrErr) = StreamAssembler.parsePmInstallOutput(res.stdout, res.stderr, res.exitCode)
+            val data = EnvelopeCodec.json.encodeToJsonElement(
+                ApkInstallResult(session = sessionOrErr, message = res.stdout.trim()),
+            ).jsonObject
+            return if (installed) {
+                okResult(request, deviceId, res.exitCode, res.stdout, res.stderr, data)
+            } else {
+                CmdResult(
+                    msgId = idGenerator(),
+                    replyTo = request.msgId,
+                    deviceId = deviceId,
+                    ts = clockMs(),
+                    cmd = request.cmd,
+                    ok = false,
+                    exitCode = res.exitCode,
+                    stdout = res.stdout,
+                    stderr = res.stderr,
+                    data = data,
+                    error = CmdErrorDetail(
+                        code = ErrorCodes.SHELL_FAILED,
+                        message = "APK 安裝失敗：$sessionOrErr",
+                    ),
+                )
+            }
+        } finally {
+            runCatching { apkFile.delete() }
+        }
+    }
+
+    private suspend fun handleAppClearCache(request: CmdRequest, deviceId: String): CmdResult {
+        // 鐵律④：僅允許 pm trim-caches，嚴禁 pm clear
+        val res = execShell("pm trim-caches 999G", request.timeoutMs)
+        if (res.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, res)
+        }
+        val freedBytes = Regex("""(\d+)\s*bytes""", RegexOption.IGNORE_CASE)
+            .find(res.stdout)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        val data = EnvelopeCodec.json.encodeToJsonElement(
+            AppClearCacheResult(
+                freedBytes = freedBytes,
+                note = "已執行 pm trim-caches 999G（系統限制僅能全域釋放快取）",
+            ),
+        ).jsonObject
+        return okResult(request, deviceId, res.exitCode, res.stdout, res.stderr, data)
+    }
+
+    private suspend fun handleDisplaySet(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<DisplaySetArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "display.set 參數格式錯誤：${e.message}")
+        }
+
+        if (args.restore) {
+            val snap = displaySnapshot
+            execShell("wm size reset", request.timeoutMs)
+            execShell("wm density reset", request.timeoutMs)
+            if (snap?.refreshRate != null) {
+                execShell("settings put system peak_refresh_rate ${snap.refreshRate}", request.timeoutMs)
+            } else {
+                execShell("settings delete system peak_refresh_rate", request.timeoutMs)
+            }
+            displaySnapshot = null
+            val data = EnvelopeCodec.json.encodeToJsonElement(
+                DisplaySetResult(snapshot = snap ?: DisplaySnapshot()),
+            ).jsonObject
+            return okResult(request, deviceId, data = data)
+        }
+
+        if (displaySnapshot == null) {
+            val curSize = parseWmValue(execShell("wm size", request.timeoutMs).stdout)
+            val curDensity = parseWmValue(execShell("wm density", request.timeoutMs).stdout)?.toIntOrNull()
+            val curRate = execShell("settings get system peak_refresh_rate", request.timeoutMs)
+                .stdout.trim().toFloatOrNull()
+            displaySnapshot = DisplaySnapshot(size = curSize, density = curDensity, refreshRate = curRate)
+        }
+
+        args.size?.trim()?.takeIf { it.isNotEmpty() }?.let { size ->
+            if (!WM_SIZE_REGEX.matches(size)) {
+                return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "無效的解析度格式：$size")
+            }
+            val r = execShell("wm size $size", request.timeoutMs)
+            if (r.exitCode != 0) return shellToCmdResult(request, deviceId, r)
+        }
+
+        args.density?.let { density ->
+            if (density !in 72..1200) {
+                return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "無效的 DPI 範圍：$density")
+            }
+            val r = execShell("wm density $density", request.timeoutMs)
+            if (r.exitCode != 0) return shellToCmdResult(request, deviceId, r)
+        }
+
+        args.refreshRate?.let { rate ->
+            if (rate < 24f || rate > 240f) {
+                return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "無效的更新率範圍：$rate")
+            }
+            val r = execShell("settings put system peak_refresh_rate $rate", request.timeoutMs)
+            if (r.exitCode != 0) return shellToCmdResult(request, deviceId, r)
+        }
+
+        val data = EnvelopeCodec.json.encodeToJsonElement(
+            DisplaySetResult(snapshot = displaySnapshot ?: DisplaySnapshot()),
+        ).jsonObject
+        return okResult(request, deviceId, data = data)
+    }
+
+    private fun parseWmValue(output: String): String? {
+        val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val target = lines.lastOrNull { it.contains("Override", ignoreCase = true) }
+            ?: lines.lastOrNull { it.contains("Physical", ignoreCase = true) }
+            ?: lines.lastOrNull()
+            ?: return null
+        return target.substringAfter(':', "").trim().takeIf { it.isNotEmpty() }
+    }
+
     private fun shellToCmdResult(request: CmdRequest, deviceId: String, shellResult: ShellResult): CmdResult {
         if (shellResult.timedOut) {
             return CmdResult(
@@ -373,5 +525,6 @@ class AgentCommandExecutor(
         private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9._]+$")
         private val APPOP_NAME_REGEX = Regex("^[A-Z0-9_]+$")
         private val ALLOWED_APPOP_MODES = setOf("allow", "ignore", "deny", "default", "foreground")
+        private val WM_SIZE_REGEX = Regex("^\\d{3,5}x\\d{3,5}$")
     }
 }

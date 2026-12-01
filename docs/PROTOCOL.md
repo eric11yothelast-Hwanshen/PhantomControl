@@ -174,13 +174,13 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | `apk.install` | { streamId, fileName } | { session } | P2-05 |
 | `apk.uninstall` | { packageName } | {} | P2-05 |
 | `app.forceStop` | { packageName } | {} | P2-04 |
-| `app.clearCache` | { packageName } | { freedBytes } | P2-05 |
+| `app.clearCache` | {} | { freedBytes?, note } | P2-05 |
 | `appops.query` | { packageName } | { packageName, ops[] } | P2-04 |
 | `appops.set` | { packageName, op, mode } | {} | P2-04 |
 | `app.freeze` / `app.unfreeze` | { packageName } | {} | P2-03 |
 | `network.setMode` | { preferred: "4g" 或 "auto" } | { applied, actualGen, snapshotValue? } | P2-03 |
 | `dnd.enable` / `dnd.disable` | {} | { previousMode? } | P2-03 |
-| `display.set` | { size?, density?, refreshRate? } | { snapshot } | P2-05 |
+| `display.set` | { size?, density?, refreshRate?, restore? } | { snapshot } | P2-05 |
 | `logcat.subscribe` / `logcat.unsubscribe` | { filter?, level? } | { subscriptionId } | P2-06 |
 | `clipboard.get` / `clipboard.set` | {} / { text } | { text } | P2-07 |
 | `clipboard.setListener` | { enabled } | {} | P2-07 |

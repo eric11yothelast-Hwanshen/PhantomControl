@@ -10,7 +10,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 3
+const val PROTOCOL_REGISTRY_VERSION: Int = 4
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -69,6 +69,15 @@ object CommandRegistry {
     /** 設定指定套件 AppOps 權限模式 */
     const val APPOPS_SET = "appops.set"
 
+    /** 靜默安裝已分塊傳輸之 APK */
+    const val APK_INSTALL = "apk.install"
+
+    /** 全域快取清理（僅允許 pm trim-caches，嚴禁 pm clear） */
+    const val APP_CLEAR_CACHE = "app.clearCache"
+
+    /** 設定或還原螢幕解析度、DPI 與更新率 */
+    const val DISPLAY_SET = "display.set"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -81,6 +90,9 @@ object CommandRegistry {
         APP_FORCE_STOP,
         APPOPS_QUERY,
         APPOPS_SET,
+        APK_INSTALL,
+        APP_CLEAR_CACHE,
+        DISPLAY_SET,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -198,4 +210,60 @@ data class AppOpsSetArgs(
     val packageName: String,
     val op: String,
     val mode: String,
+)
+
+/**
+ * `apk.install` 命令的 args 模型。
+ */
+@Serializable
+data class ApkInstallArgs(
+    val streamId: String,
+    val fileName: String,
+)
+
+/**
+ * `apk.install` 命令的回傳 data 模型。
+ */
+@Serializable
+data class ApkInstallResult(
+    val session: String,
+    val message: String = "",
+)
+
+/**
+ * `app.clearCache` 命令的回傳 data 模型。
+ */
+@Serializable
+data class AppClearCacheResult(
+    val freedBytes: Long? = null,
+    val note: String = "已執行 pm trim-caches 全域釋放快取",
+)
+
+/**
+ * 顯示設定快照（供 `display.set` 還原使用）。
+ */
+@Serializable
+data class DisplaySnapshot(
+    val size: String? = null,
+    val density: Int? = null,
+    val refreshRate: Float? = null,
+)
+
+/**
+ * `display.set` 命令的 args 模型。
+ */
+@Serializable
+data class DisplaySetArgs(
+    val size: String? = null,
+    val density: Int? = null,
+    val refreshRate: Float? = null,
+    val restore: Boolean = false,
+)
+
+/**
+ * `display.set` 命令的回傳 data 模型。
+ */
+@Serializable
+data class DisplaySetResult(
+    val snapshot: DisplaySnapshot,
 )

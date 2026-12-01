@@ -159,6 +159,8 @@ class ShizukuController(private val context: Context) {
         runCatching { boundService.collectTelemetry() }.getOrNull()
     }
 
+    val streamAssembler: StreamAssembler = StreamAssembler(context.cacheDir)
+
     private val commandExecutor = AgentCommandExecutor(
         execShell = { cmd, timeoutMs ->
             val boundService = service
@@ -174,6 +176,7 @@ class ShizukuController(private val context: Context) {
                 pc.service.TelemetryCollector.parseNetworkType(out).second ?: "unknown"
             }
         },
+        streamAssembler = streamAssembler,
     )
 
     /**

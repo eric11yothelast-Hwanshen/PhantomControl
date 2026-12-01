@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
             commandHandler = { req ->
                 shizukuController.executeCommand(req, deviceIdFlow.value)
             },
+            onChunk = { chunk -> shizukuController.streamAssembler.onChunk(chunk) },
+            onChunkEnd = { end -> shizukuController.streamAssembler.onChunkEnd(end) },
         )
         telemetrySender = TelemetrySender(
             connectionState = wiring.state,
