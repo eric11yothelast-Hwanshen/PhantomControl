@@ -9,14 +9,12 @@ import io.ktor.websocket.DefaultWebSocketSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import pc.shared.protocol.AgentHello
 import pc.shared.protocol.AgentPong
@@ -103,33 +101,24 @@ class KtorWsTransport(
 }
 
 /**
- * 指數退避計算（1s → 2s → 4s → … → 30s 上限），成功連線後重置。
+ * 保留相容別名：實際退避邏輯統一由 [ConnectionWatchdog] 提供。
  */
 class ExponentialBackoff(
-    private val initialDelayMs: Long = 1_000L,
-    private val maxDelayMs: Long = 30_000L,
+    initialDelayMs: Long = 1_000L,
+    maxDelayMs: Long = 30_000L,
 ) {
-    private var attempt: Int = 0
+    private val delegate = ConnectionWatchdog(initialDelayMs = initialDelayMs, maxDelayMs = maxDelayMs)
 
-    fun nextDelayMs(): Long {
-        val shift = attempt.coerceAtMost(10)
-        val delayMs = (initialDelayMs shl shift).coerceAtMost(maxDelayMs)
-        attempt += 1
-        return delayMs
-    }
-
-    fun currentAttempt(): Int = attempt
-
-    fun reset() {
-        attempt = 0
-    }
+    fun nextDelayMs(): Long = delegate.nextDelayMs()
+    fun currentAttempt(): Int = delegate.currentAttempt()
+    fun reset() = delegate.reset()
 }
 
 /**
  * Android Agent WebSocket 通訊接線與狀態機：
  * - 連線後第一幀送出 `agent.hello`（攜帶 `authToken`、`deviceInfo`、`capabilities`）。
- * - 收到 `server.welcome(ok=true)` 後進入已連線狀態並重置退避。
- * - 收到 `server.welcome(ok=false)`、`PcError(auth_denied)` 或 close code `4401` 時標記驗證失敗並指數退避重連。
+ * - 收到 `server.welcome(ok=true)` 後進入已連線狀態並重置 [ConnectionWatchdog]。
+ * - 收到 `server.welcome(ok=false)`、`PcError(auth_denied)` 或 close code `4401` 時標記驗證失敗並由 [ConnectionWatchdog] 指數退避重連。
  * - 收到 `server.ping` 時即時回覆 `agent.pong`。
  * - 收到 `cmd.request` 時委派給 [commandHandler] 並回傳 `cmd.result`。
  */
@@ -137,8 +126,8 @@ class PcWiring(
     private val transport: PcWsTransport = KtorWsTransport(),
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val delayFn: suspend (Long) -> Unit = { delay(it) },
-    private val backoff: ExponentialBackoff = ExponentialBackoff(),
+    private val delayFn: (suspend (Long) -> Unit)? = null,
+    private val watchdog: ConnectionWatchdog = ConnectionWatchdog(delayFn = delayFn),
     private val commandHandler: suspend (CmdRequest) -> CmdResult = { req ->
         CmdResult(
             msgId = UUID.randomUUID().toString(),
@@ -167,10 +156,30 @@ class PcWiring(
         capabilities: List<String> = Capabilities.V1,
     ) {
         stop()
-        backoff.reset()
+        watchdog.reset()
         connectionJob = scope.launch {
-            runLoop(config, deviceId, deviceInfo, capabilities)
+            watchdog.runForever(
+                onScheduleRetry = { attempt, delayMs, reason ->
+                    if (_state.value !is ConnectionState.AuthFailed) {
+                        _state.value = ConnectionState.Reconnecting(
+                            attempt = attempt,
+                            nextDelayMs = delayMs,
+                            lastError = reason,
+                        )
+                    }
+                },
+                sessionRunner = {
+                    runSingleSession(config, deviceId, deviceInfo, capabilities)
+                },
+            )
         }
+    }
+
+    /**
+     * 通知裝置網路已恢復，讓 [ConnectionWatchdog] 立即觸發重連。
+     */
+    fun notifyNetworkRestored() {
+        watchdog.notifyNetworkRestored()
     }
 
     fun stop() {
@@ -180,8 +189,7 @@ class PcWiring(
     }
 
     /**
-     * 執行單次連線生命週期（供狀態機迴圈與單元測試使用）。
-     * @return 本次連線結束原因說明
+     * 執行單次連線生命週期（供 [ConnectionWatchdog] 迴圈與單元測試使用）。
      */
     internal suspend fun runSingleSession(
         config: AgentConnectionConfig,
@@ -224,7 +232,7 @@ class PcWiring(
                         session.close()
                         return reason
                     }
-                    backoff.reset()
+                    watchdog.reset()
                     _state.value = ConnectionState.Connected(
                         serverVersion = firstMsg.serverVersion,
                         heartbeatMs = firstMsg.heartbeatMs,
@@ -250,7 +258,6 @@ class PcWiring(
                 }
             }
 
-            // 進入主訊息迴圈
             while (true) {
                 val raw = session.receiveTextOrNull() ?: break
                 val msg: PcMessage = runCatching { EnvelopeCodec.decode(raw) }.getOrNull() ?: continue
@@ -292,34 +299,6 @@ class PcWiring(
             return "連線已中斷（code=$closeCode）"
         } finally {
             session.close()
-        }
-    }
-
-    private suspend fun runLoop(
-        config: AgentConnectionConfig,
-        deviceId: String,
-        deviceInfo: DeviceInfo,
-        capabilities: List<String>,
-    ) {
-        while (true) {
-            val errorMsg = try {
-                runSingleSession(config, deviceId, deviceInfo, capabilities)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                "連線例外：${e.message ?: e::class.simpleName}"
-            }
-
-            val delayMs = backoff.nextDelayMs()
-            val attempt = backoff.currentAttempt()
-            if (_state.value !is ConnectionState.AuthFailed) {
-                _state.value = ConnectionState.Reconnecting(
-                    attempt = attempt,
-                    nextDelayMs = delayMs,
-                    lastError = errorMsg,
-                )
-            }
-            delayFn(delayMs)
         }
     }
 
