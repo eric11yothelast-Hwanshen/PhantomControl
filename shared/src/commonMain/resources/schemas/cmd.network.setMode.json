@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.network.setMode.json",
+  "title": "network.setMode args & result",
+  "type": "object",
+  "properties": {
+    "args": {
+      "type": "object",
+      "required": ["preferred"],
+      "properties": {
+        "preferred": { "type": "string", "enum": ["4g", "auto"] }
+      },
+      "additionalProperties": false
+    },
+    "data": {
+      "type": "object",
+      "required": ["applied", "actualGen"],
+      "properties": {
+        "applied": { "type": "boolean" },
+        "actualGen": { "type": "string", "enum": ["4g", "5g", "unknown"] },
+        "snapshotValue": { "type": "string" }
+      }
+    }
+  }
+}

@@ -26,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,21 +34,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.launch
 import pc.core.DeviceManager
 import pc.core.PcServer
+import pc.core.RouterSceneCommandGateway
+import pc.core.SceneConfigStore
+import pc.core.SceneEngine
 import pc.core.ServerConfigStore
 import pc.core.TelemetryStore
 import pc.core.TokenStore
 
 private enum class AppPage(val label: String) {
     DASHBOARD("儀表板"),
+    SCENES("場景"),
     LOGCAT("Logcat"),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（Dashboard / Logcat 預留）
+ * - 左側導覽列（儀表板 / 場景 / Logcat 預留）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
@@ -65,13 +71,37 @@ fun main() = application {
             config = config,
         )
     }
+    val sceneConfigStore = remember { SceneConfigStore() }
+    var scenesConfig by remember { mutableStateOf(sceneConfigStore.loadOrCreate()) }
+    val sceneEngine = remember {
+        SceneEngine(RouterSceneCommandGateway(deviceManager, server.commandRouter))
+    }
+    val processWatcher = remember { ForegroundProcessWatcher() }
+    val appScope = rememberCoroutineScope()
 
     var running by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         server.start(wait = false)
         running = true
+        processWatcher.start(
+            scope = appScope,
+            watchProcessNames = { scenesConfig.autoTrigger.processNames },
+            isEnabled = { scenesConfig.autoTrigger.enabled },
+            onMatchChanged = { matched ->
+                if (matched != null) {
+                    val target = scenesConfig.scenes.firstOrNull { it.id == scenesConfig.autoTrigger.targetSceneId }
+                        ?: scenesConfig.scenes.firstOrNull()
+                    if (target != null && sceneEngine.state.value.activeScene == null) {
+                        sceneEngine.activate(target, triggeredByProcess = matched)
+                    }
+                } else if (sceneEngine.state.value.triggeredByProcess != null) {
+                    sceneEngine.stop()
+                }
+            },
+        )
         onDispose {
+            processWatcher.stop()
             server.stop()
             running = false
         }
@@ -79,6 +109,7 @@ fun main() = application {
 
     Window(
         onCloseRequest = {
+            processWatcher.stop()
             server.stop()
             exitApplication()
         },
@@ -87,6 +118,8 @@ fun main() = application {
     ) {
         val devices by deviceManager.devices.collectAsState()
         val histories by telemetryStore.histories.collectAsState()
+        val sceneState by sceneEngine.state.collectAsState()
+        val currentProcess by processWatcher.currentProcess.collectAsState()
         var currentPage by remember { mutableStateOf(AppPage.DASHBOARD) }
         var showToken by remember { mutableStateOf(false) }
 
@@ -131,6 +164,34 @@ fun main() = application {
                                 AppPage.DASHBOARD -> DashboardScreen(
                                     devices = devices,
                                     histories = histories,
+                                )
+
+                                AppPage.SCENES -> ScenePanel(
+                                    config = scenesConfig,
+                                    engineState = sceneState,
+                                    currentForegroundProcess = currentProcess,
+                                    onActivateScene = { scene ->
+                                        appScope.launch { sceneEngine.activate(scene) }
+                                    },
+                                    onStopScene = {
+                                        appScope.launch { sceneEngine.stop() }
+                                    },
+                                    onToggleAutoTrigger = { enabled ->
+                                        val updated = scenesConfig.copy(
+                                            autoTrigger = scenesConfig.autoTrigger.copy(enabled = enabled),
+                                        )
+                                        scenesConfig = updated
+                                        sceneConfigStore.save(updated)
+                                    },
+                                    onUpdateFreezePackages = { sceneId, packages ->
+                                        val updated = scenesConfig.copy(
+                                            scenes = scenesConfig.scenes.map { s ->
+                                                if (s.id == sceneId) s.copy(freezePackages = packages) else s
+                                            },
+                                        )
+                                        scenesConfig = updated
+                                        sceneConfigStore.save(updated)
+                                    },
                                 )
 
                                 AppPage.LOGCAT -> Box(

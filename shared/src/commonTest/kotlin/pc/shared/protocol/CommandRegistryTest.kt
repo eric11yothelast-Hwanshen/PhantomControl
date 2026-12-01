@@ -38,4 +38,22 @@ class CommandRegistryTest {
         )
         assertEquals(expected, ErrorCodes.ALL)
     }
+
+    @Test
+    fun sceneCommandsAreRegisteredAndRoundTrip() {
+        assertTrue(CommandRegistry.isRegistered(CommandRegistry.NETWORK_SET_MODE))
+        assertTrue(CommandRegistry.isRegistered(CommandRegistry.DND_ENABLE))
+        assertTrue(CommandRegistry.isRegistered(CommandRegistry.DND_DISABLE))
+        assertTrue(CommandRegistry.isRegistered(CommandRegistry.APP_FREEZE))
+        assertTrue(CommandRegistry.isRegistered(CommandRegistry.APP_UNFREEZE))
+
+        val netArgs = NetworkSetModeArgs(preferred = "4g")
+        assertEquals(netArgs, EnvelopeCodec.json.decodeFromString(EnvelopeCodec.json.encodeToString(netArgs)))
+
+        val netRes = NetworkSetModeResult(applied = true, actualGen = "4g", snapshotValue = "26")
+        assertEquals(netRes, EnvelopeCodec.json.decodeFromString(EnvelopeCodec.json.encodeToString(netRes)))
+
+        val pkgArgs = AppPackageArgs(packageName = "com.example.game")
+        assertEquals(pkgArgs, EnvelopeCodec.json.decodeFromString(EnvelopeCodec.json.encodeToString(pkgArgs)))
+    }
 }

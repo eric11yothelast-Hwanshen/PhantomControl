@@ -10,19 +10,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.put
 import pc.service.IPhantomAgentService
 import pc.service.PhantomAgentService
 import pc.service.TelemetryResult
 import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdRequest
 import pc.shared.protocol.CmdResult
-import pc.shared.protocol.CommandRegistry
-import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
-import pc.shared.protocol.ShellExecArgs
 import rikka.shizuku.Shizuku
 import java.util.UUID
 
@@ -165,28 +159,29 @@ class ShizukuController(private val context: Context) {
         runCatching { boundService.collectTelemetry() }.getOrNull()
     }
 
+    private val commandExecutor = AgentCommandExecutor(
+        execShell = { cmd, timeoutMs ->
+            val boundService = service
+                ?: throw IllegalStateException("Shizuku UserService 尚未綁定")
+            boundService.exec(cmd, timeoutMs)
+        },
+        detectCellularGen = {
+            val boundService = service
+            if (boundService == null) {
+                "unknown"
+            } else {
+                val out = runCatching { boundService.exec("dumpsys connectivity", 3_000).stdout }.getOrDefault("")
+                pc.service.TelemetryCollector.parseNetworkType(out).second ?: "unknown"
+            }
+        },
+    )
+
     /**
-     * 處理來自 Server 的 `cmd.request`（目前支援 `shell.exec`），透過 AIDL 呼叫 `agentService`。
+     * 處理來自 Server 的 `cmd.request`，透過 [AgentCommandExecutor] 與 AIDL 呼叫 `agentService`。
      */
     suspend fun executeCommand(request: CmdRequest, deviceId: String): CmdResult =
         withContext(Dispatchers.IO) {
-            if (request.cmd != CommandRegistry.SHELL_EXEC) {
-                return@withContext CmdResult(
-                    msgId = UUID.randomUUID().toString(),
-                    replyTo = request.msgId,
-                    deviceId = deviceId,
-                    ts = System.currentTimeMillis(),
-                    cmd = request.cmd,
-                    ok = false,
-                    error = CmdErrorDetail(
-                        code = ErrorCodes.CAPABILITY_MISSING,
-                        message = "裝置不支援命令：${request.cmd}",
-                    ),
-                )
-            }
-
-            val boundService = service
-            if (boundService == null) {
+            if (service == null) {
                 return@withContext CmdResult(
                     msgId = UUID.randomUUID().toString(),
                     replyTo = request.msgId,
@@ -200,44 +195,10 @@ class ShizukuController(private val context: Context) {
                     ),
                 )
             }
-
-            val args = runCatching {
-                EnvelopeCodec.json.decodeFromJsonElement<ShellExecArgs>(request.args)
+            runCatching {
+                commandExecutor.execute(request, deviceId)
             }.getOrElse { e ->
-                return@withContext CmdResult(
-                    msgId = UUID.randomUUID().toString(),
-                    replyTo = request.msgId,
-                    deviceId = deviceId,
-                    ts = System.currentTimeMillis(),
-                    cmd = request.cmd,
-                    ok = false,
-                    error = CmdErrorDetail(
-                        code = ErrorCodes.PROTOCOL_VIOLATION,
-                        message = "shell.exec 參數格式錯誤：${e.message}",
-                    ),
-                )
-            }
-
-            if (AgentCommandGuard.isBlocked(args.command)) {
-                return@withContext CmdResult(
-                    msgId = UUID.randomUUID().toString(),
-                    replyTo = request.msgId,
-                    deviceId = deviceId,
-                    ts = System.currentTimeMillis(),
-                    cmd = request.cmd,
-                    ok = false,
-                    error = CmdErrorDetail(
-                        code = ErrorCodes.UNSUPPORTED,
-                        message = "安全原則攔截：禁止執行危險指令",
-                    ),
-                )
-            }
-
-            val timeoutMs = args.timeoutMs ?: request.timeoutMs
-            val shellResult = runCatching {
-                boundService.exec(args.command, timeoutMs)
-            }.getOrElse { e ->
-                return@withContext CmdResult(
+                CmdResult(
                     msgId = UUID.randomUUID().toString(),
                     replyTo = request.msgId,
                     deviceId = deviceId,
@@ -250,55 +211,6 @@ class ShizukuController(private val context: Context) {
                     ),
                 )
             }
-
-            if (shellResult.timedOut) {
-                return@withContext CmdResult(
-                    msgId = UUID.randomUUID().toString(),
-                    replyTo = request.msgId,
-                    deviceId = deviceId,
-                    ts = System.currentTimeMillis(),
-                    cmd = request.cmd,
-                    ok = false,
-                    exitCode = shellResult.exitCode,
-                    stdout = shellResult.stdout,
-                    stderr = shellResult.stderr,
-                    data = buildJsonObject {
-                        put("exitCode", shellResult.exitCode)
-                        put("stdout", shellResult.stdout)
-                        put("stderr", shellResult.stderr)
-                    },
-                    error = CmdErrorDetail(
-                        code = ErrorCodes.COMMAND_TIMEOUT,
-                        message = shellResult.stderr.ifBlank { "指令執行逾時" },
-                    ),
-                )
-            }
-
-            val ok = shellResult.exitCode == 0
-            CmdResult(
-                msgId = UUID.randomUUID().toString(),
-                replyTo = request.msgId,
-                deviceId = deviceId,
-                ts = System.currentTimeMillis(),
-                cmd = request.cmd,
-                ok = ok,
-                exitCode = shellResult.exitCode,
-                stdout = shellResult.stdout,
-                stderr = shellResult.stderr,
-                data = buildJsonObject {
-                    put("exitCode", shellResult.exitCode)
-                    put("stdout", shellResult.stdout)
-                    put("stderr", shellResult.stderr)
-                },
-                error = if (ok) {
-                    null
-                } else {
-                    CmdErrorDetail(
-                        code = ErrorCodes.SHELL_FAILED,
-                        message = "shell 結束碼非零：${shellResult.exitCode}",
-                    )
-                },
-            )
         }
 
     private fun isShizukuInstalled(): Boolean = runCatching {
