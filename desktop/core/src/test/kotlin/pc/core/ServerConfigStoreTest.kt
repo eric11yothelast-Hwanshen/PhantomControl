@@ -16,9 +16,10 @@ class ServerConfigStoreTest {
             val defaults = store.loadOrCreate()
             assertEquals(48071, defaults.port)
             assertEquals("0.0.0.0", defaults.listenHost)
+            assertEquals("127.0.0.1", defaults.apiListenHost)
             assertTrue(Files.exists(configPath))
 
-            val custom = ServerConfig(port = 49000, listenHost = "100.64.0.1")
+            val custom = ServerConfig(port = 49000, listenHost = "100.64.0.1", apiListenHost = "127.0.0.1")
             store.save(custom)
             assertEquals(custom, store.loadOrCreate())
         } finally {

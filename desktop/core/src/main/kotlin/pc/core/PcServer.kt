@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import pc.shared.protocol.AgentHello
 import pc.shared.protocol.AgentPong
+import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdResult
 import pc.shared.protocol.CommandRegistry
 import pc.shared.protocol.EnvelopeCodec
@@ -36,12 +37,13 @@ import pc.shared.protocol.ProtocolViolationException
 import pc.shared.protocol.ServerPing
 import pc.shared.protocol.ServerWelcome
 import pc.shared.protocol.ShellExecArgs
+import pc.shared.protocol.TelemetryFrame
 import java.util.UUID
 
 /**
  * 幻控桌面端 Ktor WebSocket 伺服器：
- * - 路由 `/pc` 接受 Android Agent 連線。
- * - 路由 `/api/devices` 與 `/api/devices/{deviceId}/shell` 提供本機 CLI／MCP 控制端點（同樣以 Token 驗證）。
+ * - 路由 `/pc` 接受 Android Agent 連線（依 `config.listenHost` 綁定）。
+ * - 路由 `/api/...` 提供本機 CLI／MCP 控制端點（僅限 `config.apiListenHost`／loopback 且以 Token 驗證）。
  * - 第一幀強制驗證 `agent.hello` 與 Token；失敗回傳 `PcError(auth_denied)` 並以 close code `4401` 斷開。
  * - 驗證通過後回覆 `server.welcome` 並於 [DeviceManager] 登記為 `ONLINE`。
  * - 每條連線獨立啟動心跳協程，每 [heartbeatIntervalMs] 送 `server.ping`，超過 [heartbeatTimeoutMs] 無 pong 標記 `OFFLINE`（不主動斷線）。
@@ -50,31 +52,56 @@ class PcServer(
     val tokenStore: TokenStore = TokenStore(),
     val deviceManager: DeviceManager = DeviceManager(),
     val commandRouter: CommandRouter = CommandRouter(deviceManager),
+    val telemetryStore: TelemetryStore = TelemetryStore(),
     val config: ServerConfig = ServerConfig(),
     private val heartbeatIntervalMs: Long = DEFAULT_HEARTBEAT_INTERVAL_MS,
     private val heartbeatTimeoutMs: Long = DEFAULT_HEARTBEAT_TIMEOUT_MS,
+    private val telemetryIntervalMs: Int = DEFAULT_TELEMETRY_INTERVAL_MS,
     private val serverVersion: String = SERVER_VERSION,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val onCmdResult: (CmdResult) -> Unit = { commandRouter.onResult(it) },
+    private val dangerousCommandFilter: DangerousCommandFilter = commandRouter.dangerousCommandFilter,
 ) {
     private var engine: EmbeddedServer<*, *>? = null
+    private var apiEngine: EmbeddedServer<*, *>? = null
 
     val isRunning: Boolean
         get() = engine != null
 
     /**
      * 啟動內嵌 Ktor CIO 伺服器。
+     * 若 `listenHost` 為特定非萬用介面且與 `apiListenHost` 不同，將分離綁定 WS 與本機 API 伺服器；
+     * 若 `listenHost` 為 `0.0.0.0` 或與 `apiListenHost` 相同，則共用埠位並於 `/api/...` 強制檢查 loopback 位址。
      */
     @Synchronized
     fun start(wait: Boolean = false) {
         if (engine != null) return
         tokenStore.getOrCreateToken()
-        val server = embeddedServer(CIO, host = config.listenHost, port = config.port) {
-            configureApplication(this)
+
+        val separateApiServer =
+            config.listenHost != "0.0.0.0" &&
+                config.listenHost != "::" &&
+                !config.listenHost.equals(config.apiListenHost, ignoreCase = true)
+
+        if (separateApiServer) {
+            val wsServer = embeddedServer(CIO, host = config.listenHost, port = config.port) {
+                configureWebSocketRoutes(this)
+            }
+            val localApiServer = embeddedServer(CIO, host = config.apiListenHost, port = config.port) {
+                configureApiRoutes(this)
+            }
+            localApiServer.start(wait = false)
+            wsServer.start(wait = wait)
+            apiEngine = localApiServer
+            engine = wsServer
+        } else {
+            val server = embeddedServer(CIO, host = config.listenHost, port = config.port) {
+                configureApplication(this)
+            }
+            server.start(wait = wait)
+            engine = server
         }
-        server.start(wait = wait)
-        engine = server
     }
 
     /**
@@ -82,6 +109,8 @@ class PcServer(
      */
     @Synchronized
     fun stop(gracePeriodMillis: Long = 500, timeoutMillis: Long = 2_000) {
+        apiEngine?.stop(gracePeriodMillis, timeoutMillis)
+        apiEngine = null
         engine?.stop(gracePeriodMillis, timeoutMillis)
         engine = null
         deviceManager.clear()
@@ -91,9 +120,18 @@ class PcServer(
      * 將 `/pc` WebSocket 與本機控制 API 路由掛載至指定的 Ktor [Application]。
      */
     fun configureApplication(application: Application) {
-        application.install(WebSockets)
+        configureWebSocketRoutes(application)
+        configureApiRoutes(application)
+    }
+
+    internal fun configureApiRoutes(application: Application) {
         application.routing {
             get(API_DEVICES_PATH) {
+                val remoteHost = call.request.local.remoteAddress
+                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
+                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
+                    return@get
+                }
                 val token = call.request.headers[HEADER_TOKEN].orEmpty()
                 if (!tokenStore.verify(token)) {
                     call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
@@ -107,6 +145,11 @@ class PcServer(
             }
 
             post("/api/devices/{deviceId}/shell") {
+                val remoteHost = call.request.local.remoteAddress
+                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
+                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
+                    return@post
+                }
                 val token = call.request.headers[HEADER_TOKEN].orEmpty()
                 if (!tokenStore.verify(token)) {
                     call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
@@ -121,6 +164,23 @@ class PcServer(
                     return@post
                 }
 
+                val decision = dangerousCommandFilter.check(args.command)
+                if (!decision.allowed) {
+                    val blocked = ShellApiResponse(
+                        ok = false,
+                        error = CmdErrorDetail(
+                            code = ErrorCodes.UNSUPPORTED,
+                            message = decision.reason ?: "安全原則攔截：禁止執行危險指令",
+                        ),
+                    )
+                    val responseBody = EnvelopeCodec.json.encodeToString(
+                        ShellApiResponse.serializer(),
+                        blocked,
+                    )
+                    call.respondText(responseBody, ContentType.Application.Json)
+                    return@post
+                }
+
                 val result = commandRouter.execShell(
                     deviceId = deviceId,
                     command = args.command,
@@ -132,6 +192,12 @@ class PcServer(
                 )
                 call.respondText(responseBody, ContentType.Application.Json)
             }
+        }
+    }
+
+    internal fun configureWebSocketRoutes(application: Application) {
+        application.install(WebSockets)
+        application.routing {
 
             webSocket(WS_PATH) {
                 val sendMutex = Mutex()
@@ -211,6 +277,7 @@ class PcServer(
                     serverVersion = serverVersion,
                     heartbeatMs = heartbeatIntervalMs.toInt(),
                     commandRegistryVersion = CommandRegistry.VERSION,
+                    telemetryIntervalMs = telemetryIntervalMs,
                 )
                 sendSafe(EnvelopeCodec.encode(welcome))
 
@@ -257,6 +324,7 @@ class PcServer(
 
                         when (msg) {
                             is AgentPong -> deviceManager.recordPong(session.deviceId, clockMs())
+                            is TelemetryFrame -> telemetryStore.record(msg)
                             is CmdResult -> onCmdResult(msg)
                             else -> Unit
                         }
@@ -274,9 +342,29 @@ class PcServer(
         const val WS_PATH: String = "/pc"
         const val API_DEVICES_PATH: String = "/api/devices"
         const val HEADER_TOKEN: String = "X-PC-Token"
-        const val SERVER_VERSION: String = "0.1.0"
+        const val SERVER_VERSION: String = "0.2.0"
         const val CLOSE_CODE_AUTH_DENIED: Short = 4401
         const val DEFAULT_HEARTBEAT_INTERVAL_MS: Long = 5_000L
         const val DEFAULT_HEARTBEAT_TIMEOUT_MS: Long = 15_000L
+        const val DEFAULT_TELEMETRY_INTERVAL_MS: Int = 1_000
+
+        private val LOOPBACK_HOSTS: Set<String> = setOf(
+            "127.0.0.1",
+            "localhost",
+            "::1",
+            "0:0:0:0:0:0:0:1",
+            "[::1]",
+        )
+
+        /**
+         * 檢查 HTTP `/api/...` 請求來源是否為 loopback 或符合設定之 `apiListenHost`。
+         */
+        fun isAllowedApiHost(remoteHost: String, apiListenHost: String): Boolean {
+            val normalized = remoteHost.trim().lowercase()
+            if (normalized in LOOPBACK_HOSTS) return true
+            if (normalized.startsWith("127.")) return true
+            val configured = apiListenHost.trim().lowercase()
+            return configured != "0.0.0.0" && configured != "::" && normalized == configured
+        }
     }
 }

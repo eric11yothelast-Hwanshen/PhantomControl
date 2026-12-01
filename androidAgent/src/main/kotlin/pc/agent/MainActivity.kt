@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var deviceInfoProvider: DeviceInfoProvider
     private lateinit var shizukuController: ShizukuController
     private lateinit var wiring: PcWiring
+    private lateinit var telemetrySender: TelemetrySender
 
     private val deviceIdFlow = MutableStateFlow("載入中…")
 
@@ -37,6 +38,13 @@ class MainActivity : ComponentActivity() {
                 shizukuController.executeCommand(req, deviceIdFlow.value)
             },
         )
+        telemetrySender = TelemetrySender(
+            connectionState = wiring.state,
+            deviceIdProvider = { deviceIdFlow.value },
+            collectTelemetry = { shizukuController.collectTelemetry() },
+            sendFrame = { frame -> wiring.sendMessage(frame) },
+        )
+        telemetrySender.start(lifecycleScope)
         shizukuController.registerListeners()
 
         lifecycleScope.launch {
@@ -66,7 +74,7 @@ class MainActivity : ComponentActivity() {
                             config = config,
                             deviceId = resolvedId,
                             deviceInfo = deviceInfoProvider.collect(),
-                            capabilities = Capabilities.V1,
+                            capabilities = Capabilities.V2,
                         )
                     }
                 },
@@ -81,6 +89,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        telemetrySender.stop()
         wiring.stop()
         shizukuController.unregisterListeners()
         shizukuController.unbindUserService()
