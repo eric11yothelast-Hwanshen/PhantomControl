@@ -13,5 +13,6 @@ application {
 
 dependencies {
     implementation(project(":desktop:core"))
+    implementation(libs.clikt)
     testImplementation(kotlin("test"))
 }
