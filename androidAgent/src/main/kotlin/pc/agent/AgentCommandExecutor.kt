@@ -27,6 +27,7 @@ import pc.shared.protocol.DisplaySnapshot
 import pc.shared.protocol.DndResult
 import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
+import pc.shared.protocol.GrayscaleSetArgs
 import pc.shared.protocol.LogcatSubscribeArgs
 import pc.shared.protocol.LogcatSubscribeResult
 import pc.shared.protocol.LogcatUnsubscribeArgs
@@ -57,6 +58,7 @@ class AgentCommandExecutor(
     private val streamAssembler: StreamAssembler? = null,
     private val logcatSessionManager: LogcatSessionManager? = null,
     private val clipboardBridge: AgentClipboardBridge? = null,
+    private val grayscaleController: GrayscaleController = GrayscaleController(execShell),
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -88,6 +90,7 @@ class AgentCommandExecutor(
         CommandRegistry.CLIPBOARD_SET -> handleClipboardSet(request, deviceId)
         CommandRegistry.CLIPBOARD_GET -> handleClipboardGet(request, deviceId)
         CommandRegistry.CLIPBOARD_SET_LISTENER -> handleClipboardSetListener(request, deviceId)
+        CommandRegistry.GRAYSCALE_SET -> handleGrayscaleSet(request, deviceId)
         else -> errorResult(
             request = request,
             deviceId = deviceId,
@@ -527,6 +530,24 @@ class AgentCommandExecutor(
             okResult(request, deviceId, data = buildJsonObject {})
         } else {
             errorResult(request, deviceId, ErrorCodes.SHELL_FAILED, "設定剪貼簿監聽器失敗")
+        }
+    }
+
+    private suspend fun handleGrayscaleSet(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<GrayscaleSetArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "grayscale.set 參數錯誤：${e.message}")
+        }
+        val ok = grayscaleController.setGrayscale(
+            enabled = args.enabled,
+            whitelistPackages = args.whitelist,
+            timeoutMs = request.timeoutMs,
+        )
+        return if (ok) {
+            okResult(request, deviceId, data = buildJsonObject {})
+        } else {
+            errorResult(request, deviceId, ErrorCodes.SHELL_FAILED, "設定灰階模式失敗")
         }
     }
 
