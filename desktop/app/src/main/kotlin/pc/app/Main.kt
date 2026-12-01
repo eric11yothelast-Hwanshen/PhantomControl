@@ -1,21 +1,24 @@
 package pc.app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,24 +27,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import pc.core.DeviceManager
-import pc.core.DeviceSnapshot
-import pc.core.DeviceStatus
 import pc.core.PcServer
 import pc.core.ServerConfigStore
+import pc.core.TelemetryStore
 import pc.core.TokenStore
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+
+private enum class AppPage(val label: String) {
+    DASHBOARD("儀表板"),
+    LOGCAT("Logcat"),
+}
 
 /**
- * 幻控 PhantomControl 桌面端最小戰情室視窗（Phase 1）：
- * 顯示伺服器狀態、Token、監聽埠位與已連線裝置清單，並提供啟動／停止控制。
+ * 幻控 PhantomControl 桌面戰情室主視窗：
+ * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
+ * - 左側導覽列（Dashboard / Logcat 預留）
+ * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
     val configStore = remember { ServerConfigStore() }
@@ -49,10 +56,12 @@ fun main() = application {
     val tokenStore = remember { TokenStore() }
     val token = remember { tokenStore.getOrCreateToken() }
     val deviceManager = remember { DeviceManager() }
+    val telemetryStore = remember { TelemetryStore() }
     val server = remember {
         PcServer(
             tokenStore = tokenStore,
             deviceManager = deviceManager,
+            telemetryStore = telemetryStore,
             config = config,
         )
     }
@@ -73,65 +82,119 @@ fun main() = application {
             server.stop()
             exitApplication()
         },
-        title = "幻控 PhantomControl Server",
-        state = rememberWindowState(width = 760.dp, height = 560.dp),
+        title = "幻控 PhantomControl 戰情室",
+        state = rememberWindowState(width = 1180.dp, height = 760.dp),
     ) {
         val devices by deviceManager.devices.collectAsState()
+        val histories by telemetryStore.histories.collectAsState()
+        var currentPage by remember { mutableStateOf(AppPage.DASHBOARD) }
+        var showToken by remember { mutableStateOf(false) }
+
         MaterialTheme(colorScheme = darkColorScheme()) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background,
             ) {
-                ServerDashboard(
-                    running = running,
-                    host = config.listenHost,
-                    port = config.port,
-                    token = token,
-                    devices = devices,
-                    onToggleServer = {
-                        if (running) {
-                            server.stop()
-                            running = false
-                        } else {
-                            server.start(wait = false)
-                            running = true
+                Column(modifier = Modifier.fillMaxSize()) {
+                    ServerTopBar(
+                        running = running,
+                        host = config.listenHost,
+                        port = config.port,
+                        token = token,
+                        showToken = showToken,
+                        onToggleShowToken = { showToken = !showToken },
+                        onToggleServer = {
+                            if (running) {
+                                server.stop()
+                                running = false
+                            } else {
+                                server.start(wait = false)
+                                running = true
+                            }
+                        },
+                    )
+                    HorizontalDivider()
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        NavigationRail(modifier = Modifier.fillMaxHeight().width(88.dp)) {
+                            AppPage.entries.forEach { page ->
+                                NavigationRailItem(
+                                    selected = currentPage == page,
+                                    onClick = { currentPage = page },
+                                    icon = { Text(page.label.take(2)) },
+                                    label = { Text(page.label) },
+                                )
+                            }
                         }
-                    },
-                )
+                        VerticalDivider()
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            when (currentPage) {
+                                AppPage.DASHBOARD -> DashboardScreen(
+                                    devices = devices,
+                                    histories = histories,
+                                )
+
+                                AppPage.LOGCAT -> Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Logcat 即時串流面板將於 P2-06 啟用。",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ServerDashboard(
+private fun ServerTopBar(
     running: Boolean,
     host: String,
     port: Int,
     token: String,
-    devices: List<DeviceSnapshot>,
+    showToken: Boolean,
+    onToggleShowToken: () -> Unit,
     onToggleServer: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "幻控 PhantomControl",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = if (running) "WS：ws://$host:$port/pc（API 僅限 127.0.0.1）" else "伺服器已停止",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+        }
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Text(
-                    text = "幻控 PhantomControl 桌面伺服器",
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Text(
-                    text = if (running) "狀態：執行中（ws://$host:$port/pc）" else "狀態：已停止",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                )
+            if (showToken) {
+                SelectionContainer {
+                    Text(
+                        text = token,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            OutlinedButton(onClick = onToggleShowToken) {
+                Text(if (showToken) "隱藏 Token" else "顯示 Token")
             }
             if (running) {
                 OutlinedButton(onClick = onToggleServer) {
@@ -140,73 +203,6 @@ private fun ServerDashboard(
             } else {
                 Button(onClick = onToggleServer) {
                     Text("啟動伺服器")
-                }
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(text = "連線驗證 Token（請貼至 Android Agent）", style = MaterialTheme.typography.titleMedium)
-                SelectionContainer {
-                    Text(
-                        text = token,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Text(
-                    text = "監聽位址：$host:$port（建議僅於可信 LAN 或 Tailscale 使用）",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        Text(
-            text = "已連線裝置（${devices.size}）",
-            style = MaterialTheme.typography.titleMedium,
-        )
-
-        if (devices.isEmpty()) {
-            Text(
-                text = "尚無裝置上線。請於 Android Agent 填入主機位址、埠位與 Token 進行連線。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            val formatter = remember {
-                DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
-            }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(devices, key = { it.deviceId }) { device ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = "${device.deviceInfo.brand} ${device.deviceInfo.model} (${device.deviceId})",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            val statusText = when (device.status) {
-                                DeviceStatus.ONLINE -> "線上"
-                                DeviceStatus.OFFLINE -> "離線"
-                                DeviceStatus.CONNECTING -> "連線中"
-                            }
-                            Text(
-                                text = "狀態：$statusText｜Android ${device.deviceInfo.androidVersion}｜能力：${device.capabilities.joinToString(", ")}｜最後心跳：${formatter.format(Instant.ofEpochMilli(device.lastPongMs))}",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
                 }
             }
         }
