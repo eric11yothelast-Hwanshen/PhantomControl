@@ -161,7 +161,14 @@ class ShizukuController(private val context: Context) {
 
     val streamAssembler: StreamAssembler = StreamAssembler(context.cacheDir)
 
-    private val commandExecutor = AgentCommandExecutor(
+    @Volatile
+    private var logcatManager: LogcatSessionManager? = null
+
+    fun attachLogcatManager(manager: LogcatSessionManager) {
+        logcatManager = manager
+    }
+
+    private fun currentExecutor(): AgentCommandExecutor = AgentCommandExecutor(
         execShell = { cmd, timeoutMs ->
             val boundService = service
                 ?: throw IllegalStateException("Shizuku UserService 尚未綁定")
@@ -177,7 +184,10 @@ class ShizukuController(private val context: Context) {
             }
         },
         streamAssembler = streamAssembler,
+        logcatSessionManager = logcatManager,
     )
+
+    private val commandExecutor: AgentCommandExecutor by lazy { currentExecutor() }
 
     /**
      * 處理來自 Server 的 `cmd.request`，透過 [AgentCommandExecutor] 與 AIDL 呼叫 `agentService`。

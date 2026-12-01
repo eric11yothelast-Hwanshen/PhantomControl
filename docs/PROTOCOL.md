@@ -181,7 +181,7 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | `network.setMode` | { preferred: "4g" 或 "auto" } | { applied, actualGen, snapshotValue? } | P2-03 |
 | `dnd.enable` / `dnd.disable` | {} | { previousMode? } | P2-03 |
 | `display.set` | { size?, density?, refreshRate?, restore? } | { snapshot } | P2-05 |
-| `logcat.subscribe` / `logcat.unsubscribe` | { filter?, level? } | { subscriptionId } | P2-06 |
+| `logcat.subscribe` / `logcat.unsubscribe` | { filter?, level? } / { subscriptionId } | { subscriptionId } / {} | P2-06 |
 | `clipboard.get` / `clipboard.set` | {} / { text } | { text } | P2-07 |
 | `clipboard.setListener` | { enabled } | {} | P2-07 |
 | `files.list` | { path } | { entries[] } | P3-02 |

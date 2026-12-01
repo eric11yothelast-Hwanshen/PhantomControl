@@ -37,6 +37,8 @@ import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.launch
 import pc.core.ApkUploadSession
 import pc.core.DeviceManager
+import pc.core.LogcatBuffer
+import pc.core.LogcatService
 import pc.core.PcServer
 import pc.core.ProcessControlService
 import pc.core.RouterSceneCommandGateway
@@ -57,7 +59,7 @@ private enum class AppPage(val label: String) {
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat 預留）
+ * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
@@ -67,11 +69,13 @@ fun main() = application {
     val token = remember { tokenStore.getOrCreateToken() }
     val deviceManager = remember { DeviceManager() }
     val telemetryStore = remember { TelemetryStore() }
+    val logcatBuffer = remember { LogcatBuffer() }
     val server = remember {
         PcServer(
             tokenStore = tokenStore,
             deviceManager = deviceManager,
             telemetryStore = telemetryStore,
+            logcatBuffer = logcatBuffer,
             config = config,
         )
     }
@@ -82,6 +86,7 @@ fun main() = application {
     }
     val processService = remember { ProcessControlService(server.commandRouter) }
     val apkUploadSession = remember { ApkUploadSession(deviceManager, server.commandRouter) }
+    val logcatService = remember { LogcatService(server.commandRouter, logcatBuffer) }
     val processWatcher = remember { ForegroundProcessWatcher() }
     val appScope = rememberCoroutineScope()
 
@@ -210,16 +215,10 @@ fun main() = application {
                                     apkUploadSession = apkUploadSession,
                                 )
 
-                                AppPage.LOGCAT -> Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "Logcat 即時串流面板將於 P2-06 啟用。",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                AppPage.LOGCAT -> LogcatScreen(
+                                    devices = devices,
+                                    logcatService = logcatService,
+                                )
                             }
                         }
                     }
