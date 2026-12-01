@@ -1,6 +1,6 @@
 [versions]
 kotlin = "2.4.20"
-composeMultiplatform = "1.13.0"
+composeMultiplatform = "1.12.2"
 composeBom = "2026.01.01"
 agp = "8.13.2"
 androidCompileSdk = "36"

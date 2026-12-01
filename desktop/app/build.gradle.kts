@@ -11,6 +11,8 @@ kotlin {
 dependencies {
     implementation(project(":desktop:core"))
     implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(libs.kotlinx.coroutines.swing)
     testImplementation(kotlin("test"))
 }
 
