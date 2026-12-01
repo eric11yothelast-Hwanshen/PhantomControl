@@ -45,6 +45,19 @@ class MainActivity : ComponentActivity() {
             sendEvent = { evt -> wiring.sendMessage(evt) },
         )
         shizukuController.attachLogcatManager(logcatManager)
+        shizukuController.attachClipboardEventHandler { text, deviceTs ->
+            lifecycleScope.launch {
+                wiring.sendMessage(
+                    pc.shared.protocol.EventClipboardChanged(
+                        msgId = java.util.UUID.randomUUID().toString(),
+                        deviceId = deviceIdFlow.value,
+                        ts = System.currentTimeMillis(),
+                        text = text,
+                        deviceTs = deviceTs,
+                    ),
+                )
+            }
+        }
 
         // 裝置離線時自動退訂全部 logcat 進程
         lifecycleScope.launch {

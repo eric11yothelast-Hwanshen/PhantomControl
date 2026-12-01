@@ -164,8 +164,45 @@ class ShizukuController(private val context: Context) {
     @Volatile
     private var logcatManager: LogcatSessionManager? = null
 
+    @Volatile
+    private var clipboardEventHandler: ((String, Long) -> Unit)? = null
+
+    private val clipboardCallbackStub = object : pc.service.IPhantomClipboardCallback.Stub() {
+        override fun onClipboardChanged(text: String?, deviceTs: Long) {
+            if (text != null) {
+                clipboardEventHandler?.invoke(text, deviceTs)
+            }
+        }
+    }
+
     fun attachLogcatManager(manager: LogcatSessionManager) {
         logcatManager = manager
+    }
+
+    fun attachClipboardEventHandler(handler: (text: String, deviceTs: Long) -> Unit) {
+        clipboardEventHandler = handler
+    }
+
+    private val clipboardBridge = object : AgentClipboardBridge {
+        override fun setClipboard(text: String): pc.service.ClipboardResult {
+            val boundService = service ?: return pc.service.ClipboardResult(false, error = "UserService 未綁定")
+            return runCatching { boundService.setClipboard(text) }
+                .getOrElse { e -> pc.service.ClipboardResult(false, error = e.message.orEmpty()) }
+        }
+
+        override fun getClipboard(): pc.service.ClipboardResult {
+            val boundService = service ?: return pc.service.ClipboardResult(false, error = "UserService 未綁定")
+            return runCatching { boundService.getClipboard() }
+                .getOrElse { e -> pc.service.ClipboardResult(false, error = e.message.orEmpty()) }
+        }
+
+        override fun setListenerEnabled(enabled: Boolean): Boolean {
+            val boundService = service ?: return false
+            return runCatching {
+                boundService.setClipboardListener(if (enabled) clipboardCallbackStub else null)
+                true
+            }.getOrDefault(false)
+        }
     }
 
     private fun currentExecutor(): AgentCommandExecutor = AgentCommandExecutor(
@@ -185,6 +222,7 @@ class ShizukuController(private val context: Context) {
         },
         streamAssembler = streamAssembler,
         logcatSessionManager = logcatManager,
+        clipboardBridge = clipboardBridge,
     )
 
     private val commandExecutor: AgentCommandExecutor by lazy { currentExecutor() }

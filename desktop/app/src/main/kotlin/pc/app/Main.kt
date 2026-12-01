@@ -36,6 +36,8 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.launch
 import pc.core.ApkUploadSession
+import pc.core.ClipboardSyncService
+import pc.core.CommandRouter
 import pc.core.DeviceManager
 import pc.core.LogcatBuffer
 import pc.core.LogcatService
@@ -54,12 +56,13 @@ private enum class AppPage(val label: String) {
     PROCESSES("行程"),
     MAINTENANCE("維護"),
     LOGCAT("Logcat"),
+    CLIPBOARD("剪貼簿"),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat）
+ * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
@@ -68,25 +71,34 @@ fun main() = application {
     val tokenStore = remember { TokenStore() }
     val token = remember { tokenStore.getOrCreateToken() }
     val deviceManager = remember { DeviceManager() }
+    val commandRouter = remember { CommandRouter(deviceManager) }
     val telemetryStore = remember { TelemetryStore() }
     val logcatBuffer = remember { LogcatBuffer() }
+    val clipboardMonitor = remember { DesktopClipboardMonitor() }
+    val sceneGateway = remember { RouterSceneCommandGateway(deviceManager, commandRouter) }
+    val clipboardSyncService = remember {
+        ClipboardSyncService(
+            gateway = sceneGateway,
+            writeDesktopClipboard = { text -> clipboardMonitor.writeText(text) },
+        )
+    }
     val server = remember {
         PcServer(
             tokenStore = tokenStore,
             deviceManager = deviceManager,
+            commandRouter = commandRouter,
             telemetryStore = telemetryStore,
             logcatBuffer = logcatBuffer,
             config = config,
+            onClipboardChanged = { evt -> clipboardSyncService.onDeviceClipboardChanged(evt) },
         )
     }
     val sceneConfigStore = remember { SceneConfigStore() }
     var scenesConfig by remember { mutableStateOf(sceneConfigStore.loadOrCreate()) }
-    val sceneEngine = remember {
-        SceneEngine(RouterSceneCommandGateway(deviceManager, server.commandRouter))
-    }
-    val processService = remember { ProcessControlService(server.commandRouter) }
-    val apkUploadSession = remember { ApkUploadSession(deviceManager, server.commandRouter) }
-    val logcatService = remember { LogcatService(server.commandRouter, logcatBuffer) }
+    val sceneEngine = remember { SceneEngine(sceneGateway) }
+    val processService = remember { ProcessControlService(commandRouter) }
+    val apkUploadSession = remember { ApkUploadSession(deviceManager, commandRouter) }
+    val logcatService = remember { LogcatService(commandRouter, logcatBuffer) }
     val processWatcher = remember { ForegroundProcessWatcher() }
     val appScope = rememberCoroutineScope()
 
@@ -111,7 +123,13 @@ fun main() = application {
                 }
             },
         )
+        clipboardMonitor.start(
+            scope = appScope,
+            isEnabled = { clipboardSyncService.state.value.enabled },
+            onChanged = { text -> clipboardSyncService.onDesktopClipboardChanged(text) },
+        )
         onDispose {
+            clipboardMonitor.stop()
             processWatcher.stop()
             server.stop()
             running = false
@@ -120,6 +138,7 @@ fun main() = application {
 
     Window(
         onCloseRequest = {
+            clipboardMonitor.stop()
             processWatcher.stop()
             server.stop()
             exitApplication()
@@ -131,6 +150,7 @@ fun main() = application {
         val histories by telemetryStore.histories.collectAsState()
         val sceneState by sceneEngine.state.collectAsState()
         val currentProcess by processWatcher.currentProcess.collectAsState()
+        val clipboardState by clipboardSyncService.state.collectAsState()
         var currentPage by remember { mutableStateOf(AppPage.DASHBOARD) }
         var showToken by remember { mutableStateOf(false) }
 
@@ -218,6 +238,13 @@ fun main() = application {
                                 AppPage.LOGCAT -> LogcatScreen(
                                     devices = devices,
                                     logcatService = logcatService,
+                                )
+
+                                AppPage.CLIPBOARD -> ClipboardPanel(
+                                    state = clipboardState,
+                                    onToggleEnabled = { enabled ->
+                                        appScope.launch { clipboardSyncService.setEnabled(enabled) }
+                                    },
                                 )
                             }
                         }
