@@ -49,6 +49,60 @@ PhantomControl 解決現有工具（單機 Shizuku 工具、高延遲 HTTP 輪�
 - Windows：Windows 10/11 x64，JDK 17+（Gradle）
 - 網路：LAN 或 Tailscale 虛擬內網
 
+## 開發者建置與實機接線
+
+### 1. 建置全倉庫與產出 APK
+
+```bash
+./gradlew build
+./gradlew :androidAgent:assembleDebug
+```
+
+Debug APK 位於 `androidAgent/build/outputs/apk/debug/androidAgent-debug.apk`，可透過 `adb install -r` 安裝至手機或平板。
+
+### 2. 安裝並啟動 Shizuku（含無線啟動方式）
+
+1. 在 Android 裝置安裝 [Shizuku](https://shizuku.rikka.app/)。
+2. 透過**無線偵錯**（Android 11+）直接在 Shizuku App 內配對啟動，或以 USB／無線 ADB 執行下列指令啟動 Shizuku 服務：
+
+```bash
+adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh
+```
+
+3. 開啟「幻控 Agent」App，確認首頁 Shizuku 卡片顯示「已授權並就緒」；若尚未授權，點選「啟動／授權 Shizuku」完成授權。
+
+### 3. 啟動桌面伺服器並取得 Token
+
+```bash
+./gradlew :desktop:app:run
+```
+
+- 首次啟動會在 `~/.phantomcontrol/token` 自動生成 64 字元隨機 Token，並在 `~/.phantomcontrol/config.json` 建立預設設定（`{"port":48071,"listenHost":"0.0.0.0"}`，建議於正式環境改為 LAN 或 Tailscale 網卡位址）。
+- 桌面視窗會即時顯示 Token、監聽埠位與已連線裝置清單。
+
+### 4. Android Agent 填入連線設定
+
+在「幻控 Agent」App 的「連線設定」區填入：
+
+- **Server Host**：Windows 主機的 LAN 或 Tailscale IP
+- **埠位**：`48071`（與桌面端一致）
+- **驗證 Token**：貼上桌面視窗顯示的 Token（或執行 `pc token` 查詢）
+
+點選「儲存並連線」，狀態變為「已連線」即完成註冊；若網路中斷，內建 `ConnectionWatchdog` 會自動以指數退避（1s → 30s 上限）重連並恢復命令能力。
+
+### 5. 以 CLI 驗證實機指令
+
+```bash
+# 顯示 Token 與埠位
+./gradlew :desktop:cli:run --args="token"
+
+# 列出已上線裝置
+./gradlew :desktop:cli:run --args="devices"
+
+# 對指定裝置執行 shell 指令（將 <deviceId> 替換為上一步顯示的 ID）
+./gradlew :desktop:cli:run --args="shell <deviceId> dumpsys battery"
+```
+
 ## Roadmap
 
 - **Phase 1**：核心骨幹（Shizuku UserService ＋ 多裝置 ＋ WS Server ＋ 基礎 shell）
