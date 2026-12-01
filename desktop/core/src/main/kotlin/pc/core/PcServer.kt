@@ -192,6 +192,89 @@ class PcServer(
                 )
                 call.respondText(responseBody, ContentType.Application.Json)
             }
+
+            get("/api/devices/{deviceId}/processes") {
+                val remoteHost = call.request.local.remoteAddress
+                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
+                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
+                    return@get
+                }
+                val token = call.request.headers[HEADER_TOKEN].orEmpty()
+                if (!tokenStore.verify(token)) {
+                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
+                    return@get
+                }
+                val deviceId = call.parameters["deviceId"].orEmpty()
+                val service = ProcessControlService(commandRouter)
+                val (res, processes) = service.getProcesses(deviceId)
+                if (!res.ok) {
+                    call.respondText(res.error?.message ?: "查詢行程失敗", status = HttpStatusCode.BadGateway)
+                    return@get
+                }
+                val body = EnvelopeCodec.json.encodeToString(
+                    pc.shared.protocol.ProcSnapshotResult.serializer(),
+                    pc.shared.protocol.ProcSnapshotResult(scope = "meminfo", processes = processes),
+                )
+                call.respondText(body, ContentType.Application.Json)
+            }
+
+            get("/api/devices/{deviceId}/appops") {
+                val remoteHost = call.request.local.remoteAddress
+                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
+                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
+                    return@get
+                }
+                val token = call.request.headers[HEADER_TOKEN].orEmpty()
+                if (!tokenStore.verify(token)) {
+                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
+                    return@get
+                }
+                val deviceId = call.parameters["deviceId"].orEmpty()
+                val pkg = call.request.queryParameters["pkg"].orEmpty()
+                if (pkg.isBlank()) {
+                    call.respondText("Missing query parameter: pkg", status = HttpStatusCode.BadRequest)
+                    return@get
+                }
+                val service = ProcessControlService(commandRouter)
+                val (res, ops) = service.queryAppOps(deviceId, pkg)
+                if (!res.ok) {
+                    call.respondText(res.error?.message ?: "查詢 AppOps 失敗", status = HttpStatusCode.BadGateway)
+                    return@get
+                }
+                val body = EnvelopeCodec.json.encodeToString(
+                    pc.shared.protocol.AppOpsQueryResult.serializer(),
+                    pc.shared.protocol.AppOpsQueryResult(packageName = pkg, ops = ops),
+                )
+                call.respondText(body, ContentType.Application.Json)
+            }
+
+            post("/api/devices/{deviceId}/appops-set") {
+                val remoteHost = call.request.local.remoteAddress
+                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
+                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
+                    return@post
+                }
+                val token = call.request.headers[HEADER_TOKEN].orEmpty()
+                if (!tokenStore.verify(token)) {
+                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
+                    return@post
+                }
+                val deviceId = call.parameters["deviceId"].orEmpty()
+                val rawBody = call.receiveText()
+                val args = runCatching {
+                    EnvelopeCodec.json.decodeFromString(pc.shared.protocol.AppOpsSetArgs.serializer(), rawBody)
+                }.getOrElse {
+                    call.respondText("Invalid AppOpsSetArgs", status = HttpStatusCode.BadRequest)
+                    return@post
+                }
+                val service = ProcessControlService(commandRouter)
+                val res = service.setAppOp(deviceId, args.packageName, args.op, args.mode)
+                val responseBody = EnvelopeCodec.json.encodeToString(
+                    ShellApiResponse.serializer(),
+                    ShellApiResponse.fromCmdResult(res),
+                )
+                call.respondText(responseBody, ContentType.Application.Json)
+            }
         }
     }
 

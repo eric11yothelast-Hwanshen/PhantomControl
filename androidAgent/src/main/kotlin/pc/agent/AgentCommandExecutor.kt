@@ -7,6 +7,8 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import pc.service.ShellResult
+import pc.shared.protocol.AppOpsQueryResult
+import pc.shared.protocol.AppOpsSetArgs
 import pc.shared.protocol.AppPackageArgs
 import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdRequest
@@ -17,6 +19,8 @@ import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
 import pc.shared.protocol.NetworkSetModeArgs
 import pc.shared.protocol.NetworkSetModeResult
+import pc.shared.protocol.ProcSnapshotArgs
+import pc.shared.protocol.ProcSnapshotResult
 import pc.shared.protocol.ShellExecArgs
 import java.util.UUID
 
@@ -44,6 +48,10 @@ class AgentCommandExecutor(
         CommandRegistry.DND_DISABLE -> handleDndDisable(request, deviceId)
         CommandRegistry.APP_FREEZE -> handleAppFreeze(request, deviceId, freeze = true)
         CommandRegistry.APP_UNFREEZE -> handleAppFreeze(request, deviceId, freeze = false)
+        CommandRegistry.PROC_SNAPSHOT -> handleProcSnapshot(request, deviceId)
+        CommandRegistry.APP_FORCE_STOP -> handleAppForceStop(request, deviceId)
+        CommandRegistry.APPOPS_QUERY -> handleAppOpsQuery(request, deviceId)
+        CommandRegistry.APPOPS_SET -> handleAppOpsSet(request, deviceId)
         else -> errorResult(
             request = request,
             deviceId = deviceId,
@@ -196,6 +204,84 @@ class AgentCommandExecutor(
         }
     }
 
+    private suspend fun handleProcSnapshot(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            if (request.args.isEmpty()) ProcSnapshotArgs() else EnvelopeCodec.json.decodeFromJsonElement<ProcSnapshotArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "proc.snapshot 參數格式錯誤：${e.message}")
+        }
+        val res = execShell("dumpsys meminfo --checkin", request.timeoutMs)
+        if (res.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, res)
+        }
+        val processes = ProcessAndAppOpsParsers.parseMeminfoCheckin(res.stdout)
+        val data = EnvelopeCodec.json.encodeToJsonElement(
+            ProcSnapshotResult(scope = args.scope, processes = processes),
+        ).jsonObject
+        return okResult(request, deviceId, res.exitCode, res.stdout, res.stderr, data)
+    }
+
+    private suspend fun handleAppForceStop(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<AppPackageArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "app.forceStop 參數格式錯誤：${e.message}")
+        }
+        if (!PACKAGE_NAME_REGEX.matches(args.packageName)) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "無效的套件名稱：${args.packageName}")
+        }
+        val res = execShell("am force-stop ${args.packageName}", request.timeoutMs)
+        return if (res.exitCode == 0) {
+            okResult(request, deviceId, res.exitCode, res.stdout, res.stderr, buildJsonObject {})
+        } else {
+            shellToCmdResult(request, deviceId, res)
+        }
+    }
+
+    private suspend fun handleAppOpsQuery(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<AppPackageArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "appops.query 參數格式錯誤：${e.message}")
+        }
+        if (!PACKAGE_NAME_REGEX.matches(args.packageName)) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "無效的套件名稱：${args.packageName}")
+        }
+        val res = execShell("appops get ${args.packageName}", request.timeoutMs)
+        if (res.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, res)
+        }
+        val ops = ProcessAndAppOpsParsers.parseAppOpsGet(res.stdout)
+        val data = EnvelopeCodec.json.encodeToJsonElement(
+            AppOpsQueryResult(packageName = args.packageName, ops = ops),
+        ).jsonObject
+        return okResult(request, deviceId, res.exitCode, res.stdout, res.stderr, data)
+    }
+
+    private suspend fun handleAppOpsSet(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<AppOpsSetArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "appops.set 參數格式錯誤：${e.message}")
+        }
+        if (!PACKAGE_NAME_REGEX.matches(args.packageName)) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "無效的套件名稱：${args.packageName}")
+        }
+        if (!APPOP_NAME_REGEX.matches(args.op)) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "無效的 AppOp 名稱：${args.op}")
+        }
+        val mode = args.mode.lowercase()
+        if (mode !in ALLOWED_APPOP_MODES) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "不支援的 AppOp 模式：${args.mode}")
+        }
+        val res = execShell("appops set ${args.packageName} ${args.op} $mode", request.timeoutMs)
+        return if (res.exitCode == 0) {
+            okResult(request, deviceId, res.exitCode, res.stdout, res.stderr, buildJsonObject {})
+        } else {
+            shellToCmdResult(request, deviceId, res)
+        }
+    }
+
     private fun shellToCmdResult(request: CmdRequest, deviceId: String, shellResult: ShellResult): CmdResult {
         if (shellResult.timedOut) {
             return CmdResult(
@@ -285,5 +371,7 @@ class AgentCommandExecutor(
     companion object {
         const val LTE_ONLY_MODE: String = "11"
         private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9._]+$")
+        private val APPOP_NAME_REGEX = Regex("^[A-Z0-9_]+$")
+        private val ALLOWED_APPOP_MODES = setOf("allow", "ignore", "deny", "default", "foreground")
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.launch
 import pc.core.DeviceManager
 import pc.core.PcServer
+import pc.core.ProcessControlService
 import pc.core.RouterSceneCommandGateway
 import pc.core.SceneConfigStore
 import pc.core.SceneEngine
@@ -47,13 +48,14 @@ import pc.core.TokenStore
 private enum class AppPage(val label: String) {
     DASHBOARD("儀表板"),
     SCENES("場景"),
+    PROCESSES("行程"),
     LOGCAT("Logcat"),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（儀表板 / 場景 / Logcat 預留）
+ * - 左側導覽列（儀表板 / 場景 / 行程 / Logcat 預留）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
@@ -76,6 +78,7 @@ fun main() = application {
     val sceneEngine = remember {
         SceneEngine(RouterSceneCommandGateway(deviceManager, server.commandRouter))
     }
+    val processService = remember { ProcessControlService(server.commandRouter) }
     val processWatcher = remember { ForegroundProcessWatcher() }
     val appScope = rememberCoroutineScope()
 
@@ -192,6 +195,11 @@ fun main() = application {
                                         scenesConfig = updated
                                         sceneConfigStore.save(updated)
                                     },
+                                )
+
+                                AppPage.PROCESSES -> ProcessPanel(
+                                    devices = devices,
+                                    processService = processService,
                                 )
 
                                 AppPage.LOGCAT -> Box(
