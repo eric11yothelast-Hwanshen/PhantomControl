@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.request.payload.json",
+  "type": "object",
+  "required": ["cmd", "args"],
+  "properties": {
+    "cmd": { "type": "string", "description": "命令註冊表內名稱" },
+    "args": { "type": "object" },
+    "timeoutMs": { "type": "integer", "default": 15000 }
+  }
+}

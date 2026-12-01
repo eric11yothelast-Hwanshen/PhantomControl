@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.chunk.payload.json",
+  "type": "object",
+  "required": ["streamId", "seq", "b64"],
+  "properties": {
+    "streamId": { "type": "string" },
+    "seq": { "type": "integer" },
+    "b64": { "type": "string", "description": "256KB 原始資料的 base64" },
+    "totalBytes": { "type": "integer" },
+    "checksum": { "type": "string", "description": "整體 SHA-256，僅 chunkEnd" }
+  }
+}

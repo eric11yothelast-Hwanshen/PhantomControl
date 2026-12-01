@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.result.payload.json",
+  "type": "object",
+  "required": ["ok", "cmd"],
+  "properties": {
+    "cmd": { "type": "string" },
+    "ok": { "type": "boolean" },
+    "exitCode": { "type": "integer" },
+    "stdout": { "type": "string" },
+    "stderr": { "type": "string" },
+    "data": { "type": "object", "description": "命令專屬結構化回傳" },
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

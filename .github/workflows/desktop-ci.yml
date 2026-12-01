@@ -1,0 +1,24 @@
+name: Desktop CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  desktop-build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build and test shared and desktop modules
+        run: ./gradlew :shared:jvmTest :desktop:core:test :desktop:cli:build :desktop:mcp-server:build :desktop:app:compileKotlin

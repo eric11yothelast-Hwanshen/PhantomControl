@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/agent.hello.payload.json",
+  "type": "object",
+  "required": ["deviceId", "authToken", "deviceInfo", "capabilities"],
+  "properties": {
+    "deviceId": { "type": "string" },
+    "authToken": { "type": "string" },
+    "deviceInfo": {
+      "type": "object",
+      "properties": {
+        "model": { "type": "string" },
+        "brand": { "type": "string" },
+        "androidVersion": { "type": "string" },
+        "sdkInt": { "type": "integer" },
+        "screenSize": { "type": "string" },
+        "isTablet": { "type": "boolean" },
+        "batteryCapacityMah": { "type": "integer" }
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}
