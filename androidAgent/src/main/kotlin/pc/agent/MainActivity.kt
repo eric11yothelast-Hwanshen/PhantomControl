@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
             sendEvent = { evt -> wiring.sendMessage(evt) },
         )
         shizukuController.attachLogcatManager(logcatManager)
+        shizukuController.attachFrameSender { msg -> wiring.sendMessage(msg) }
         shizukuController.attachClipboardEventHandler { text, deviceTs ->
             lifecycleScope.launch {
                 wiring.sendMessage(

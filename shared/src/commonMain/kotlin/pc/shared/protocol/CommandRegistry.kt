@@ -11,7 +11,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 8
+const val PROTOCOL_REGISTRY_VERSION: Int = 9
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -100,6 +100,18 @@ object CommandRegistry {
     /** 傾印裝置當前畫面 UI 節點樹（uiautomator dump） */
     const val UI_HIERARCHY = "ui.hierarchy"
 
+    /** 列出 /sdcard/Android/data 或 /obb 目錄內容 */
+    const val FILES_LIST = "files.list"
+
+    /** 自 /sdcard/Android/data 或 /obb 分塊下載檔案 */
+    const val FILES_GET = "files.get"
+
+    /** 分塊上傳檔案至 /sdcard/Android/data 或 /obb */
+    const val FILES_PUT = "files.put"
+
+    /** 刪除 /sdcard/Android/data 或 /obb 內指定項目（禁止 rm -rf） */
+    const val FILES_DELETE = "files.delete"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -122,6 +134,10 @@ object CommandRegistry {
         CLIPBOARD_SET_LISTENER,
         GRAYSCALE_SET,
         UI_HIERARCHY,
+        FILES_LIST,
+        FILES_GET,
+        FILES_PUT,
+        FILES_DELETE,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -372,4 +388,72 @@ data class UiHierarchyResult(
     val format: String,
     val xml: String? = null,
     val json: JsonElement? = null,
+)
+
+/**
+ * `files.list` 與 `files.get` 共用路徑 args 模型。
+ */
+@Serializable
+data class FilesPathArgs(
+    val path: String,
+)
+
+/**
+ * 單一檔案或目錄項目資訊。
+ */
+@Serializable
+data class FileEntry(
+    val name: String,
+    val sizeBytes: Long,
+    val isDirectory: Boolean,
+    val modifiedTime: String,
+    val permissions: String,
+)
+
+/**
+ * `files.list` 命令回傳 data 模型。
+ */
+@Serializable
+data class FilesListResult(
+    val path: String,
+    val entries: List<FileEntry>,
+)
+
+/**
+ * `files.get` 命令回傳 data 模型（實際內容以 `cmd.chunk` / `cmd.chunkEnd` 串流回傳）。
+ */
+@Serializable
+data class FilesGetResult(
+    val streamId: String,
+    val totalBytes: Long,
+    val checksum: String,
+)
+
+/**
+ * `files.put` 命令 args 模型。
+ */
+@Serializable
+data class FilesPutArgs(
+    val streamId: String,
+    val path: String,
+)
+
+/**
+ * `files.delete` 命令 args 模型：
+ * `confirm = false` 僅回傳即將刪除的項目清單供 GUI 二次確認；`confirm = true` 才執行結構化 `rm` / `rm -r`。
+ */
+@Serializable
+data class FilesDeleteArgs(
+    val path: String,
+    val confirm: Boolean = false,
+)
+
+/**
+ * `files.delete` 命令回傳 data 模型。
+ */
+@Serializable
+data class FilesDeleteResult(
+    val path: String,
+    val deleted: Boolean,
+    val items: List<String> = emptyList(),
 )

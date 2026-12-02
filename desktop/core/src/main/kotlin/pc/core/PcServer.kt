@@ -27,6 +27,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import pc.shared.protocol.AgentHello
 import pc.shared.protocol.AgentPong
+import pc.shared.protocol.CmdChunk
+import pc.shared.protocol.CmdChunkEnd
 import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdResult
 import pc.shared.protocol.CommandRegistry
@@ -65,6 +67,8 @@ class PcServer(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val onCmdResult: (CmdResult) -> Unit = { commandRouter.onResult(it) },
     private val onClipboardChanged: suspend (EventClipboardChanged) -> Unit = {},
+    private val onAgentChunk: (CmdChunk) -> Unit = {},
+    private val onAgentChunkEnd: (CmdChunkEnd) -> Unit = {},
     private val dangerousCommandFilter: DangerousCommandFilter = commandRouter.dangerousCommandFilter,
 ) {
     private var engine: EmbeddedServer<*, *>? = null
@@ -414,6 +418,8 @@ class PcServer(
                             is TelemetryFrame -> telemetryStore.record(msg)
                             is EventLogcat -> logcatBuffer.record(msg)
                             is EventClipboardChanged -> onClipboardChanged(msg)
+                            is CmdChunk -> onAgentChunk(msg)
+                            is CmdChunkEnd -> onAgentChunkEnd(msg)
                             is CmdResult -> onCmdResult(msg)
                             else -> Unit
                         }

@@ -175,12 +175,19 @@ class ShizukuController(private val context: Context) {
         }
     }
 
+    @Volatile
+    private var frameSender: (suspend (pc.shared.protocol.PcMessage) -> Unit)? = null
+
     fun attachLogcatManager(manager: LogcatSessionManager) {
         logcatManager = manager
     }
 
     fun attachClipboardEventHandler(handler: (text: String, deviceTs: Long) -> Unit) {
         clipboardEventHandler = handler
+    }
+
+    fun attachFrameSender(sender: suspend (pc.shared.protocol.PcMessage) -> Unit) {
+        frameSender = sender
     }
 
     private val clipboardBridge = object : AgentClipboardBridge {
@@ -223,6 +230,7 @@ class ShizukuController(private val context: Context) {
         streamAssembler = streamAssembler,
         logcatSessionManager = logcatManager,
         clipboardBridge = clipboardBridge,
+        sendFrame = { msg -> frameSender?.invoke(msg) },
     )
 
     private val commandExecutor: AgentCommandExecutor by lazy { currentExecutor() }

@@ -184,9 +184,9 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | `logcat.subscribe` / `logcat.unsubscribe` | { filter?, level? } / { subscriptionId } | { subscriptionId } / {} | P2-06 |
 | `clipboard.get` / `clipboard.set` | {} / { text } | { text } | P2-07 |
 | `clipboard.setListener` | { enabled } | {} | P2-07 |
-| `files.list` | { path } | { entries[] } | P3-02 |
-| `files.get` / `files.put` | { path } / { streamId, path } | { streamId } | P3-02 |
-| `files.delete` | { path } | {} | P3-02 |
+| `files.list` | { path } | { path, entries[] } | P3-02 |
+| `files.get` / `files.put` | { path } / { streamId, path } | { streamId, totalBytes, checksum } / {} | P3-02 |
+| `files.delete` | { path, confirm? } | { path, deleted, items[] } | P3-02 |
 | `proc.snapshot` | { scope } | { meminfo 或 power 結構 } | P2-04/P3-05 |
 | `grayscale.set` | { enabled, whitelist? } | {} | P2-08 |
 | `ui.hierarchy` | { format } | { format, xml? 或 json? } | P3-01 |

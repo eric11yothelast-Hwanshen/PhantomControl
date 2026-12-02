@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.files.json",
+  "title": "files.list / files.get / files.put / files.delete schemas",
+  "type": "object",
+  "properties": {
+    "files.list.args": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string" }
+      }
+    },
+    "files.list.data": {
+      "type": "object",
+      "required": ["path", "entries"],
+      "properties": {
+        "path": { "type": "string" },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "sizeBytes", "isDirectory", "modifiedTime", "permissions"],
+            "properties": {
+              "name": { "type": "string" },
+              "sizeBytes": { "type": "integer" },
+              "isDirectory": { "type": "boolean" },
+              "modifiedTime": { "type": "string" },
+              "permissions": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "files.get.args": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string" }
+      }
+    },
+    "files.get.data": {
+      "type": "object",
+      "required": ["streamId", "totalBytes", "checksum"],
+      "properties": {
+        "streamId": { "type": "string" },
+        "totalBytes": { "type": "integer" },
+        "checksum": { "type": "string" }
+      }
+    },
+    "files.put.args": {
+      "type": "object",
+      "required": ["streamId", "path"],
+      "properties": {
+        "streamId": { "type": "string" },
+        "path": { "type": "string" }
+      }
+    },
+    "files.delete.args": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string" },
+        "confirm": { "type": "boolean", "default": false }
+      }
+    },
+    "files.delete.data": {
+      "type": "object",
+      "required": ["path", "deleted", "items"],
+      "properties": {
+        "path": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "items": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}
