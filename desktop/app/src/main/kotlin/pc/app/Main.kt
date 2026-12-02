@@ -54,6 +54,7 @@ import pc.core.ServerConfigStore
 import pc.core.TelemetryStore
 import pc.core.TokenStore
 import pc.core.VDisplayManager
+import pc.core.WakelockHunterService
 
 private enum class AppPage(val label: String) {
     DASHBOARD("儀表板"),
@@ -66,12 +67,13 @@ private enum class AppPage(val label: String) {
     FILES("檔案"),
     KEYMAPPER("按鍵"),
     VDISPLAY("副屏"),
+    WAKELOCK("喚醒鎖"),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿 / 專注 / 檔案 / 按鍵 / 副屏）
+ * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿 / 專注 / 檔案 / 按鍵 / 副屏 / 喚醒鎖）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
@@ -120,6 +122,7 @@ fun main() = application {
     val sceneEngine = remember { SceneEngine(sceneGateway) }
     val focusSession = remember { FocusSession(sceneGateway) }
     val processService = remember { ProcessControlService(commandRouter) }
+    val wakelockService = remember { WakelockHunterService(commandRouter, processService) }
     val apkUploadSession = remember { ApkUploadSession(deviceManager, commandRouter) }
     val logcatService = remember { LogcatService(commandRouter, logcatBuffer) }
     val processWatcher = remember { ForegroundProcessWatcher() }
@@ -302,6 +305,11 @@ fun main() = application {
                                         config = updated
                                         configStore.save(updated)
                                     },
+                                )
+
+                                AppPage.WAKELOCK -> WakelockPanel(
+                                    devices = devices,
+                                    wakelockService = wakelockService,
                                 )
                             }
                         }

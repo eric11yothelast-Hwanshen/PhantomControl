@@ -1,20 +1,21 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "pc/cmd.proc.snapshot.json",
-  "title": "proc.snapshot args & result",
+  "title": "proc.snapshot args & result (meminfo / power)",
   "type": "object",
   "properties": {
     "args": {
       "type": "object",
       "properties": {
-        "scope": { "type": "string", "enum": ["meminfo", "power"], "default": "meminfo" }
+        "scope": { "type": "string", "enum": ["meminfo", "power"], "default": "meminfo" },
+        "includeBatteryStats": { "type": "boolean", "default": false }
       }
     },
-    "data": {
+    "data.meminfo": {
       "type": "object",
       "required": ["scope", "processes"],
       "properties": {
-        "scope": { "type": "string" },
+        "scope": { "const": "meminfo" },
         "processes": {
           "type": "array",
           "items": {
@@ -26,6 +27,41 @@
               "rssMb": { "type": "number" },
               "pssMb": { "type": "number" }
             }
+          }
+        }
+      }
+    },
+    "data.power": {
+      "type": "object",
+      "required": ["scope", "wakelocks", "availability"],
+      "properties": {
+        "scope": { "const": "power" },
+        "wakefulness": { "type": ["string", "null"] },
+        "totalWakeups": { "type": ["integer", "null"] },
+        "wakelocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tag", "type"],
+            "properties": {
+              "tag": { "type": "string" },
+              "type": { "type": "string" },
+              "uid": { "type": ["integer", "null"] },
+              "pid": { "type": ["integer", "null"] },
+              "packageName": { "type": ["string", "null"] },
+              "heldMs": { "type": ["integer", "null"] },
+              "wakeupCount": { "type": ["integer", "null"] }
+            }
+          }
+        },
+        "availability": {
+          "type": "object",
+          "required": ["wakefulness", "wakeLocks", "heldDuration", "batteryStatsWakeups"],
+          "properties": {
+            "wakefulness": { "type": "boolean" },
+            "wakeLocks": { "type": "boolean" },
+            "heldDuration": { "type": "boolean" },
+            "batteryStatsWakeups": { "type": "boolean" }
           }
         }
       }
