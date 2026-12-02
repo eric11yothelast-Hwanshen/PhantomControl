@@ -171,7 +171,7 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | cmd | args | 回傳 data | 模組 |
 | --- | --- | --- | --- |
 | `shell.exec` | { command, timeoutMs? } | { exitCode, stdout, stderr } | 骨幹 |
-| `apk.install` | { streamId, fileName } | { session } | P2-05 |
+| `apk.install` | { streamId, fileName, grantPermissions? } | { session, message? } | P2-05/P3-01 |
 | `apk.uninstall` | { packageName } | {} | P2-05 |
 | `app.forceStop` | { packageName } | {} | P2-04 |
 | `app.clearCache` | {} | { freedBytes?, note } | P2-05 |
@@ -189,7 +189,7 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | `files.delete` | { path } | {} | P3-02 |
 | `proc.snapshot` | { scope } | { meminfo 或 power 結構 } | P2-04/P3-05 |
 | `grayscale.set` | { enabled, whitelist? } | {} | P2-08 |
-| `ui.hierarchy` | { format } | { xml 或 json } | P3-01 |
+| `ui.hierarchy` | { format } | { format, xml? 或 json? } | P3-01 |
 | `keymapper.bind` | { keyCombo, action } | { bindingId } | P3-03 |
 | `input.key` | { keyCode, longPress? } | {} | P3-03 |
 | `vdisplay.create` / `vdisplay.destroy` | { width, height, dpi, packageName } | { displayId } | P3-04 |

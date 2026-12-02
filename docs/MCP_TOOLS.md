@@ -93,3 +93,33 @@
 - 每個 MCP 工具必須是 core 既有命令的薄包裝；不得在 MCP 層實作新系統互動。
 - 新工具先進本文件與 shared 模型，再實作。
 - 任何工具皆不得暴露任意 PowerShell 執行或無路徑限制的檔案寫入。
+
+## 啟動方式（stdio 分發腳本）
+
+建置分發包：
+
+```bash
+./gradlew :desktop:mcp-server:installDist
+```
+
+於 AI Agent 客戶端（如 OpenCode / Claude Desktop / Antigravity）設定 stdio MCP Server：
+
+```json
+{
+  "mcpServers": {
+    "phantomcontrol": {
+      "command": "desktop/mcp-server/build/install/mcp-server/bin/mcp-server"
+    }
+  }
+}
+```
+
+Windows 環境請指向 `desktop\mcp-server\build\install\mcp-server\bin\mcp-server.bat`。
+
+## AI 閉環示範流程（裝 APK → 啟動 → 讀 Crash Log）
+
+1. `list_devices` 確認目標裝置 `online: true` 與 `deviceId`。
+2. `install_apk` 傳入 `{ "deviceId": "<id>", "apkPath": "C:\\path\\to\\app-debug.apk", "grantPermissions": true, "launchActivity": "com.example.app/.MainActivity" }`，自動分塊安裝並執行 `am start -n com.example.app/.MainActivity`。
+3. `read_logcat` 傳入 `{ "deviceId": "<id>", "filter": "FATAL EXCEPTION", "lines": 200 }`，若尚未訂閱將自動臨時 `logcat.subscribe`、擷取日誌並於讀取後退訂釋放進程。
+4. 若需檢查當下畫面元素，呼叫 `dump_ui_hierarchy` 傳入 `{ "deviceId": "<id>", "format": "json" }` 取得結構化節點樹。
+

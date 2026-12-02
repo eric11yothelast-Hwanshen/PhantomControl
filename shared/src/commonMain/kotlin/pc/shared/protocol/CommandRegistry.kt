@@ -1,6 +1,7 @@
 package pc.shared.protocol
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /**
  * 通訊協議主版本（不相容變更才遞增）。
@@ -10,7 +11,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 7
+const val PROTOCOL_REGISTRY_VERSION: Int = 8
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -96,6 +97,9 @@ object CommandRegistry {
     /** 開啟或關閉灰階專注顯示（含前景白名單暫時還原彩色） */
     const val GRAYSCALE_SET = "grayscale.set"
 
+    /** 傾印裝置當前畫面 UI 節點樹（uiautomator dump） */
+    const val UI_HIERARCHY = "ui.hierarchy"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -117,6 +121,7 @@ object CommandRegistry {
         CLIPBOARD_GET,
         CLIPBOARD_SET_LISTENER,
         GRAYSCALE_SET,
+        UI_HIERARCHY,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -243,6 +248,7 @@ data class AppOpsSetArgs(
 data class ApkInstallArgs(
     val streamId: String,
     val fileName: String,
+    val grantPermissions: Boolean = true,
 )
 
 /**
@@ -348,4 +354,22 @@ data class ClipboardSetListenerArgs(
 data class GrayscaleSetArgs(
     val enabled: Boolean,
     val whitelist: List<String> = emptyList(),
+)
+
+/**
+ * `ui.hierarchy` 命令的 args 模型（format: `"xml"` 或 `"json"`）。
+ */
+@Serializable
+data class UiHierarchyArgs(
+    val format: String = "xml",
+)
+
+/**
+ * `ui.hierarchy` 命令的回傳 data 模型。
+ */
+@Serializable
+data class UiHierarchyResult(
+    val format: String,
+    val xml: String? = null,
+    val json: JsonElement? = null,
 )

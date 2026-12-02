@@ -130,4 +130,38 @@ class AgentCommandExecutorTest {
         assertFalse(badPkg.ok)
         assertEquals(ErrorCodes.PROTOCOL_VIOLATION, badPkg.error?.code)
     }
+
+    @Test
+    fun uiHierarchyDumpsXmlAndJsonViaAidlExec() = runTest {
+        val sampleXml = """<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0"><node index="0" text="Hello" /></hierarchy>"""
+        val commands = mutableListOf<String>()
+        val executor = AgentCommandExecutor(
+            execShell = { cmd, _ ->
+                commands += cmd
+                when {
+                    cmd.startsWith("uiautomator dump") -> ShellResult(0, "UI hierchary dumped to: /sdcard/window_dump.xml", "", false)
+                    cmd.startsWith("cat /sdcard/window_dump.xml") -> ShellResult(0, sampleXml, "", false)
+                    else -> ShellResult(1, "", "unexpected", false)
+                }
+            },
+        )
+
+        val xmlRes = executor.execute(
+            CmdRequest("10", "d1", 10L, CommandRegistry.UI_HIERARCHY, buildJsonObject { put("format", "xml") }),
+            "d1",
+        )
+        assertTrue(xmlRes.ok)
+        assertEquals("xml", xmlRes.data!!["format"]!!.toString().trim('"'))
+        assertTrue(xmlRes.data!!["xml"]!!.toString().contains("<hierarchy"))
+
+        val jsonRes = executor.execute(
+            CmdRequest("11", "d1", 11L, CommandRegistry.UI_HIERARCHY, buildJsonObject { put("format", "json") }),
+            "d1",
+        )
+        assertTrue(jsonRes.ok)
+        assertEquals("json", jsonRes.data!!["format"]!!.toString().trim('"'))
+        assertTrue(jsonRes.data!!["json"] != null)
+        assertTrue(commands.any { it.startsWith("uiautomator dump") })
+        assertTrue(commands.any { it.startsWith("cat /sdcard/window_dump.xml") })
+    }
 }

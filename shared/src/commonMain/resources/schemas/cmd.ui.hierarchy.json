@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.ui.hierarchy.json",
+  "title": "ui.hierarchy args & result",
+  "type": "object",
+  "properties": {
+    "args": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["xml", "json"],
+          "default": "xml"
+        }
+      },
+      "additionalProperties": false
+    },
+    "data": {
+      "type": "object",
+      "required": ["format"],
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["xml", "json"]
+        },
+        "xml": { "type": "string" },
+        "json": { "type": "object" }
+      }
+    }
+  }
+}

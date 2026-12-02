@@ -93,6 +93,10 @@ class LogcatBuffer(
         _logsBySubscription.value = next
     }
 
+    /** 檢查指定裝置目前是否已有快取日誌（供 MCP read_logcat 判斷是否需臨時訂閱） */
+    fun hasLogsForDevice(deviceId: String): Boolean =
+        _logsBySubscription.value.values.any { list -> list.any { it.deviceId == deviceId } }
+
     companion object {
         const val DEFAULT_CAPACITY: Int = 5_000
 
