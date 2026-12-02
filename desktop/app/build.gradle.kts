@@ -34,6 +34,7 @@ compose.desktop {
             windows {
                 // 永久沿用，發佈後不得更換
                 upgradeUuid = "8fca502b-6867-4f33-b6d5-98cf2b8ea128"
+                iconFile.set(project.file("src/main/resources/icons/phantomcontrol.ico"))
             }
         }
     }

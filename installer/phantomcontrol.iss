@@ -23,6 +23,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequiredOverridesAllowed=dialog
+SetupIconFile=..\desktop\app\src\main\resources\icons\phantomcontrol.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
