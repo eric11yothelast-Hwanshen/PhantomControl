@@ -15,6 +15,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import pc.service.IPhantomAgentService
 import pc.service.PhantomAgentService
+import pc.service.TelemetryResult
 import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdRequest
 import pc.shared.protocol.CmdResult
@@ -157,6 +158,14 @@ class ShizukuController(private val context: Context) {
     }
 
     /**
+     * 透過 AIDL 呼叫 `agentService` 採集單幀硬體遙測；服務未綁定或呼叫失敗時回傳 null。
+     */
+    suspend fun collectTelemetry(): TelemetryResult? = withContext(Dispatchers.IO) {
+        val boundService = service ?: return@withContext null
+        runCatching { boundService.collectTelemetry() }.getOrNull()
+    }
+
+    /**
      * 處理來自 Server 的 `cmd.request`（目前支援 `shell.exec`），透過 AIDL 呼叫 `agentService`。
      */
     suspend fun executeCommand(request: CmdRequest, deviceId: String): CmdResult =
@@ -205,6 +214,21 @@ class ShizukuController(private val context: Context) {
                     error = CmdErrorDetail(
                         code = ErrorCodes.PROTOCOL_VIOLATION,
                         message = "shell.exec 參數格式錯誤：${e.message}",
+                    ),
+                )
+            }
+
+            if (AgentCommandGuard.isBlocked(args.command)) {
+                return@withContext CmdResult(
+                    msgId = UUID.randomUUID().toString(),
+                    replyTo = request.msgId,
+                    deviceId = deviceId,
+                    ts = System.currentTimeMillis(),
+                    cmd = request.cmd,
+                    ok = false,
+                    error = CmdErrorDetail(
+                        code = ErrorCodes.UNSUPPORTED,
+                        message = "安全原則攔截：禁止執行危險指令",
                     ),
                 )
             }

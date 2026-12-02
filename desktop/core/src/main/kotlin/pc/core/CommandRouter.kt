@@ -4,8 +4,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdRequest
 import pc.shared.protocol.CmdResult
@@ -25,6 +27,7 @@ class CommandRouter(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val logger: (String) -> Unit = { System.err.println("[CommandRouter] $it") },
+    val dangerousCommandFilter: DangerousCommandFilter = DangerousCommandFilter(logger = logger),
 ) {
     private val pending = ConcurrentHashMap<String, CompletableDeferred<CmdResult>>()
     private val orphanCounter = AtomicLong(0)
@@ -61,6 +64,25 @@ class CommandRouter(
                     message = "未註冊的命令：$cmd",
                 ),
             )
+        }
+
+        if (cmd == CommandRegistry.SHELL_EXEC) {
+            val rawCommand = args["command"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val decision = dangerousCommandFilter.check(rawCommand)
+            if (!decision.allowed) {
+                return CmdResult(
+                    msgId = idGenerator(),
+                    replyTo = msgId,
+                    deviceId = deviceId,
+                    ts = clockMs(),
+                    cmd = cmd,
+                    ok = false,
+                    error = CmdErrorDetail(
+                        code = ErrorCodes.UNSUPPORTED,
+                        message = decision.reason ?: "安全原則攔截：禁止執行危險指令",
+                    ),
+                )
+            }
         }
 
         val session = deviceManager.getSession(deviceId)

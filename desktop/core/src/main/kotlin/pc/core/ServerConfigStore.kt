@@ -13,12 +13,15 @@ import java.nio.file.Path
 @Serializable
 data class ServerConfig(
     val port: Int = DEFAULT_PORT,
-    /** 監聽位址；正式環境建議限定於 LAN 或 Tailscale 網卡位址 */
+    /** WebSocket `/pc` 監聽位址；正式環境建議限定於 LAN 或 Tailscale 網卡位址 */
     val listenHost: String = DEFAULT_LISTEN_HOST,
+    /** 本機控制 HTTP `/api/...` 僅綁定 loopback，避免外部網段呼叫 */
+    val apiListenHost: String = DEFAULT_API_LISTEN_HOST,
 ) {
     companion object {
         const val DEFAULT_PORT: Int = 48071
         const val DEFAULT_LISTEN_HOST: String = "0.0.0.0"
+        const val DEFAULT_API_LISTEN_HOST: String = "127.0.0.1"
     }
 }
 

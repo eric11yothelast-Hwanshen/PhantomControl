@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import pc.shared.protocol.AgentHello
 import pc.shared.protocol.AgentPong
 import pc.shared.protocol.CmdErrorDetail
@@ -37,7 +39,11 @@ sealed interface ConnectionState {
     data object Disconnected : ConnectionState
     data object Connecting : ConnectionState
     data object Authenticating : ConnectionState
-    data class Connected(val serverVersion: String?, val heartbeatMs: Int) : ConnectionState
+    data class Connected(
+        val serverVersion: String?,
+        val heartbeatMs: Int,
+        val telemetryIntervalMs: Int = TelemetrySender.DEFAULT_INTERVAL_MS,
+    ) : ConnectionState
     data class AuthFailed(val reason: String) : ConnectionState
     data class Reconnecting(val attempt: Int, val nextDelayMs: Long, val lastError: String?) : ConnectionState
 }
@@ -146,14 +152,31 @@ class PcWiring(
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
+    private val sendMutex = Mutex()
+    @Volatile
+    private var activeSession: PcWsSession? = null
+
     private var connectionJob: Job? = null
+
+    /**
+     * 透過目前有效連線送出訊息（供遙測、事件與命令回應共用，以互斥鎖保護並發寫入）。
+     */
+    suspend fun sendMessage(msg: PcMessage): Boolean {
+        val session = activeSession ?: return false
+        return runCatching {
+            sendMutex.withLock {
+                session.sendText(EnvelopeCodec.encode(msg))
+            }
+            true
+        }.getOrDefault(false)
+    }
 
     fun start(
         scope: CoroutineScope,
         config: AgentConnectionConfig,
         deviceId: String,
         deviceInfo: DeviceInfo,
-        capabilities: List<String> = Capabilities.V1,
+        capabilities: List<String> = Capabilities.V2,
     ) {
         stop()
         watchdog.reset()
@@ -185,6 +208,7 @@ class PcWiring(
     fun stop() {
         connectionJob?.cancel()
         connectionJob = null
+        activeSession = null
         _state.value = ConnectionState.Disconnected
     }
 
@@ -233,9 +257,11 @@ class PcWiring(
                         return reason
                     }
                     watchdog.reset()
+                    activeSession = session
                     _state.value = ConnectionState.Connected(
                         serverVersion = firstMsg.serverVersion,
                         heartbeatMs = firstMsg.heartbeatMs,
+                        telemetryIntervalMs = firstMsg.telemetryIntervalMs ?: TelemetrySender.DEFAULT_INTERVAL_MS,
                     )
                 }
 
@@ -269,12 +295,16 @@ class PcWiring(
                             deviceId = deviceId,
                             ts = clockMs(),
                         )
-                        session.sendText(EnvelopeCodec.encode(pong))
+                        sendMutex.withLock {
+                            session.sendText(EnvelopeCodec.encode(pong))
+                        }
                     }
 
                     is CmdRequest -> {
                         val result = commandHandler(msg)
-                        session.sendText(EnvelopeCodec.encode(result))
+                        sendMutex.withLock {
+                            session.sendText(EnvelopeCodec.encode(result))
+                        }
                     }
 
                     is PcError -> {
@@ -298,6 +328,9 @@ class PcWiring(
             }
             return "連線已中斷（code=$closeCode）"
         } finally {
+            if (activeSession === session) {
+                activeSession = null
+            }
             session.close()
         }
     }

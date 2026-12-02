@@ -14,15 +14,22 @@ import kotlin.system.exitProcess
 class PhantomAgentService : IPhantomAgentService.Stub {
 
     private val shell: PersistentShell
+    private val telemetryCollector: TelemetryCollector
 
     @Keep
     constructor() {
         this.shell = PersistentShell()
+        this.telemetryCollector = TelemetryCollector(
+            shellRunner = { cmd -> shell.exec(cmd, TELEMETRY_SHELL_TIMEOUT_MS).stdout },
+        )
     }
 
     @Keep
     constructor(@Suppress("UNUSED_PARAMETER") context: Context) {
         this.shell = PersistentShell()
+        this.telemetryCollector = TelemetryCollector(
+            shellRunner = { cmd -> shell.exec(cmd, TELEMETRY_SHELL_TIMEOUT_MS).stdout },
+        )
     }
 
     override fun exec(command: String?, timeoutMs: Int): ShellResult {
@@ -38,6 +45,8 @@ class PhantomAgentService : IPhantomAgentService.Stub {
         return shell.exec(cmd, timeoutMs)
     }
 
+    override fun collectTelemetry(): TelemetryResult = telemetryCollector.collect()
+
     override fun destroy() {
         shell.close()
         exitProcess(0)
@@ -45,6 +54,7 @@ class PhantomAgentService : IPhantomAgentService.Stub {
 
     companion object {
         private const val SERVICE_PROCESS_SUFFIX = "phantom_service"
+        private const val TELEMETRY_SHELL_TIMEOUT_MS = 3_000
 
         /**
          * 依 Shizuku-API 規範建立 UserServiceArgs，供 App 端呼叫 `Shizuku.bindUserService`。
