@@ -39,6 +39,7 @@ import pc.core.ApkUploadSession
 import pc.core.ClipboardSyncService
 import pc.core.CommandRouter
 import pc.core.DeviceManager
+import pc.core.FocusSession
 import pc.core.LogcatBuffer
 import pc.core.LogcatService
 import pc.core.PcServer
@@ -57,12 +58,13 @@ private enum class AppPage(val label: String) {
     MAINTENANCE("維護"),
     LOGCAT("Logcat"),
     CLIPBOARD("剪貼簿"),
+    FOCUS("專注"),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿）
+ * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿 / 專注）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
@@ -96,6 +98,7 @@ fun main() = application {
     val sceneConfigStore = remember { SceneConfigStore() }
     var scenesConfig by remember { mutableStateOf(sceneConfigStore.loadOrCreate()) }
     val sceneEngine = remember { SceneEngine(sceneGateway) }
+    val focusSession = remember { FocusSession(sceneGateway) }
     val processService = remember { ProcessControlService(commandRouter) }
     val apkUploadSession = remember { ApkUploadSession(deviceManager, commandRouter) }
     val logcatService = remember { LogcatService(commandRouter, logcatBuffer) }
@@ -107,6 +110,7 @@ fun main() = application {
     DisposableEffect(Unit) {
         server.start(wait = false)
         running = true
+        focusSession.startTicker(appScope)
         processWatcher.start(
             scope = appScope,
             watchProcessNames = { scenesConfig.autoTrigger.processNames },
@@ -129,6 +133,7 @@ fun main() = application {
             onChanged = { text -> clipboardSyncService.onDesktopClipboardChanged(text) },
         )
         onDispose {
+            focusSession.stopTicker()
             clipboardMonitor.stop()
             processWatcher.stop()
             server.stop()
@@ -138,6 +143,7 @@ fun main() = application {
 
     Window(
         onCloseRequest = {
+            focusSession.stopTicker()
             clipboardMonitor.stop()
             processWatcher.stop()
             server.stop()
@@ -151,6 +157,7 @@ fun main() = application {
         val sceneState by sceneEngine.state.collectAsState()
         val currentProcess by processWatcher.currentProcess.collectAsState()
         val clipboardState by clipboardSyncService.state.collectAsState()
+        val focusState by focusSession.state.collectAsState()
         var currentPage by remember { mutableStateOf(AppPage.DASHBOARD) }
         var showToken by remember { mutableStateOf(false) }
 
@@ -245,6 +252,14 @@ fun main() = application {
                                     onToggleEnabled = { enabled ->
                                         appScope.launch { clipboardSyncService.setEnabled(enabled) }
                                     },
+                                )
+
+                                AppPage.FOCUS -> FocusPanel(
+                                    state = focusState,
+                                    onStart = { appScope.launch { focusSession.start() } },
+                                    onPause = { focusSession.pause() },
+                                    onReset = { appScope.launch { focusSession.reset() } },
+                                    onUpdateWhitelist = { focusSession.updateWhitelist(it) },
                                 )
                             }
                         }

@@ -10,7 +10,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 6
+const val PROTOCOL_REGISTRY_VERSION: Int = 7
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -93,6 +93,9 @@ object CommandRegistry {
     /** 啟用或停用系統級剪貼簿監聽 */
     const val CLIPBOARD_SET_LISTENER = "clipboard.setListener"
 
+    /** 開啟或關閉灰階專注顯示（含前景白名單暫時還原彩色） */
+    const val GRAYSCALE_SET = "grayscale.set"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -113,6 +116,7 @@ object CommandRegistry {
         CLIPBOARD_SET,
         CLIPBOARD_GET,
         CLIPBOARD_SET_LISTENER,
+        GRAYSCALE_SET,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -335,4 +339,13 @@ data class ClipboardGetResult(
 @Serializable
 data class ClipboardSetListenerArgs(
     val enabled: Boolean,
+)
+
+/**
+ * `grayscale.set` 命令的 args 模型。
+ */
+@Serializable
+data class GrayscaleSetArgs(
+    val enabled: Boolean,
+    val whitelist: List<String> = emptyList(),
 )
