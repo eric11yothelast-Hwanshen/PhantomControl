@@ -45,6 +45,21 @@ class TokenStore(
     }
 
     /**
+     * 重新生成新的 64 字元 hex Token 並覆寫磁碟與快取（舊 Token 立即失效）。
+     */
+    @Synchronized
+    fun regenerateToken(): String {
+        val generated = generateHexToken()
+        tokenPath.parent?.let { Files.createDirectories(it) }
+        Files.writeString(tokenPath, generated, StandardCharsets.UTF_8)
+        runCatching {
+            Files.setPosixFilePermissions(tokenPath, PosixFilePermissions.fromString("rw-------"))
+        }
+        cachedToken = generated
+        return generated
+    }
+
+    /**
      * 以常數時間（`MessageDigest.isEqual`）比對輸入 Token 是否與本機 Token 相符。
      */
     fun verify(candidate: String): Boolean {
