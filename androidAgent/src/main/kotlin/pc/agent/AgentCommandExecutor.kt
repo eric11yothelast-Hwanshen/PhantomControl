@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import pc.service.ClipboardResult
 import pc.service.ShellResult
+import pc.shared.protocol.AndroidDataPathGuard
 import pc.shared.protocol.ApkInstallArgs
 import pc.shared.protocol.ApkInstallResult
 import pc.shared.protocol.AppClearCacheResult
@@ -17,6 +18,8 @@ import pc.shared.protocol.AppPackageArgs
 import pc.shared.protocol.ClipboardGetResult
 import pc.shared.protocol.ClipboardSetArgs
 import pc.shared.protocol.ClipboardSetListenerArgs
+import pc.shared.protocol.CmdChunk
+import pc.shared.protocol.CmdChunkEnd
 import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdRequest
 import pc.shared.protocol.CmdResult
@@ -27,18 +30,28 @@ import pc.shared.protocol.DisplaySnapshot
 import pc.shared.protocol.DndResult
 import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
+import pc.shared.protocol.FilesDeleteArgs
+import pc.shared.protocol.FilesDeleteResult
+import pc.shared.protocol.FilesGetResult
+import pc.shared.protocol.FilesListResult
+import pc.shared.protocol.FilesPathArgs
+import pc.shared.protocol.FilesPutArgs
 import pc.shared.protocol.GrayscaleSetArgs
 import pc.shared.protocol.LogcatSubscribeArgs
 import pc.shared.protocol.LogcatSubscribeResult
 import pc.shared.protocol.LogcatUnsubscribeArgs
 import pc.shared.protocol.NetworkSetModeArgs
 import pc.shared.protocol.NetworkSetModeResult
+import pc.shared.protocol.PcMessage
 import pc.shared.protocol.ProcSnapshotArgs
 import pc.shared.protocol.ProcSnapshotResult
 import pc.shared.protocol.ShellExecArgs
 import pc.shared.protocol.UiHierarchyArgs
 import pc.shared.protocol.UiHierarchyResult
 import pc.shared.protocol.UiHierarchyXmlParser
+import java.io.File
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.UUID
 
 /**
@@ -62,6 +75,11 @@ class AgentCommandExecutor(
     private val logcatSessionManager: LogcatSessionManager? = null,
     private val clipboardBridge: AgentClipboardBridge? = null,
     private val grayscaleController: GrayscaleController = GrayscaleController(execShell),
+    private val sendFrame: suspend (PcMessage) -> Unit = {},
+    private val resolveCanonicalPath: (String) -> String = { path ->
+        runCatching { File(path).canonicalPath }.getOrDefault(path)
+    },
+    private val logger: (String) -> Unit = { System.err.println("[AgentCommandExecutor] $it") },
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -95,6 +113,10 @@ class AgentCommandExecutor(
         CommandRegistry.CLIPBOARD_SET_LISTENER -> handleClipboardSetListener(request, deviceId)
         CommandRegistry.GRAYSCALE_SET -> handleGrayscaleSet(request, deviceId)
         CommandRegistry.UI_HIERARCHY -> handleUiHierarchy(request, deviceId)
+        CommandRegistry.FILES_LIST -> handleFilesList(request, deviceId)
+        CommandRegistry.FILES_GET -> handleFilesGet(request, deviceId)
+        CommandRegistry.FILES_PUT -> handleFilesPut(request, deviceId)
+        CommandRegistry.FILES_DELETE -> handleFilesDelete(request, deviceId)
         else -> errorResult(
             request = request,
             deviceId = deviceId,
@@ -597,6 +619,195 @@ class AgentCommandExecutor(
         return okResult(request, deviceId, catRes.exitCode, catRes.stdout, catRes.stderr, data)
     }
 
+    private fun validateAndroidDataPath(
+        rawPath: String,
+        forbidRootItself: Boolean = false,
+    ): AndroidDataPathGuard.ValidationResult {
+        val canonical = runCatching { resolveCanonicalPath(rawPath) }.getOrNull()
+        val result = AndroidDataPathGuard.validate(
+            rawPath = rawPath,
+            canonicalPath = canonical,
+            forbidRootItself = forbidRootItself,
+        )
+        if (!result.allowed) {
+            logger("拒絕越界或非法路徑：$rawPath（原因：${result.reason}）")
+        }
+        return result
+    }
+
+    private suspend fun handleFilesList(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<FilesPathArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "files.list 參數錯誤：${e.message}")
+        }
+        val guard = validateAndroidDataPath(args.path)
+        if (!guard.allowed || guard.normalizedPath == null) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, guard.reason ?: "路徑不允許")
+        }
+        val safePath = guard.normalizedPath!!
+        val res = execShell("ls -la '$safePath'", request.timeoutMs)
+        if (res.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, res)
+        }
+        val entries = FileListParser.parseLsLa(res.stdout)
+        val data = EnvelopeCodec.json.encodeToJsonElement(
+            FilesListResult(path = safePath, entries = entries),
+        ).jsonObject
+        return okResult(request, deviceId, res.exitCode, res.stdout, res.stderr, data)
+    }
+
+    private suspend fun handleFilesGet(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<FilesPathArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "files.get 參數錯誤：${e.message}")
+        }
+        val guard = validateAndroidDataPath(args.path, forbidRootItself = true)
+        if (!guard.allowed || guard.normalizedPath == null) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, guard.reason ?: "路徑不允許")
+        }
+        val safePath = guard.normalizedPath!!
+
+        val sizeRes = execShell("wc -c < '$safePath'", request.timeoutMs)
+        if (sizeRes.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, sizeRes)
+        }
+        val totalBytes = sizeRes.stdout.trim().toLongOrNull()
+            ?: return errorResult(request, deviceId, ErrorCodes.SHELL_FAILED, "無法讀取檔案大小：${sizeRes.stdout}")
+
+        val streamId = "dl-${idGenerator()}"
+        val digest = MessageDigest.getInstance("SHA-256")
+        val decoder = Base64.getDecoder()
+        val totalChunks = if (totalBytes == 0L) 0 else ((totalBytes + FILE_CHUNK_SIZE_BYTES - 1) / FILE_CHUNK_SIZE_BYTES).toInt()
+
+        for (seq in 0 until totalChunks) {
+            val chunkRes = execShell(
+                "dd if='$safePath' bs=$FILE_CHUNK_SIZE_BYTES skip=$seq count=1 2>/dev/null | base64",
+                request.timeoutMs.coerceAtLeast(30_000),
+            )
+            if (chunkRes.exitCode != 0) {
+                return shellToCmdResult(request, deviceId, chunkRes)
+            }
+            val compactB64 = chunkRes.stdout.replace("\n", "").replace("\r", "").trim()
+            val bytes = runCatching { decoder.decode(compactB64) }.getOrElse { e ->
+                return errorResult(request, deviceId, ErrorCodes.SHELL_FAILED, "分塊 base64 解碼失敗：${e.message}")
+            }
+            digest.update(bytes)
+            sendFrame(
+                CmdChunk(
+                    msgId = idGenerator(),
+                    deviceId = deviceId,
+                    ts = clockMs(),
+                    streamId = streamId,
+                    seq = seq,
+                    b64 = compactB64,
+                    totalBytes = totalBytes,
+                ),
+            )
+        }
+
+        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        sendFrame(
+            CmdChunkEnd(
+                msgId = idGenerator(),
+                deviceId = deviceId,
+                ts = clockMs(),
+                streamId = streamId,
+                seq = totalChunks,
+                b64 = "",
+                totalBytes = totalBytes,
+                checksum = sha256,
+            ),
+        )
+
+        val data = EnvelopeCodec.json.encodeToJsonElement(
+            FilesGetResult(streamId = streamId, totalBytes = totalBytes, checksum = sha256),
+        ).jsonObject
+        return okResult(request, deviceId, data = data)
+    }
+
+    private suspend fun handleFilesPut(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<FilesPutArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "files.put 參數錯誤：${e.message}")
+        }
+        val guard = validateAndroidDataPath(args.path, forbidRootItself = true)
+        if (!guard.allowed || guard.normalizedPath == null) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, guard.reason ?: "路徑不允許")
+        }
+        val safePath = guard.normalizedPath!!
+
+        val assembler = streamAssembler
+            ?: return errorResult(request, deviceId, ErrorCodes.CAPABILITY_MISSING, "未初始化分塊重組器")
+        val assembly = assembler.consumeResult(args.streamId)
+        if (assembly == null || !assembly.ready || assembly.file == null) {
+            return errorResult(
+                request = request,
+                deviceId = deviceId,
+                code = ErrorCodes.PROTOCOL_VIOLATION,
+                message = assembly?.errorMessage ?: "找不到已校驗完成的上傳分塊：${args.streamId}",
+            )
+        }
+
+        val stagedFile = assembly.file
+        try {
+            val cpRes = execShell("cp '${stagedFile.absolutePath}' '$safePath'", request.timeoutMs.coerceAtLeast(30_000))
+            if (cpRes.exitCode != 0) {
+                return shellToCmdResult(request, deviceId, cpRes)
+            }
+            return okResult(request, deviceId, cpRes.exitCode, cpRes.stdout, cpRes.stderr, buildJsonObject {})
+        } finally {
+            runCatching { stagedFile.delete() }
+        }
+    }
+
+    private suspend fun handleFilesDelete(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<FilesDeleteArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "files.delete 參數錯誤：${e.message}")
+        }
+        val guard = validateAndroidDataPath(args.path, forbidRootItself = true)
+        if (!guard.allowed || guard.normalizedPath == null) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, guard.reason ?: "路徑不允許")
+        }
+        val safePath = guard.normalizedPath!!
+
+        val statRes = execShell("ls -ld '$safePath'", request.timeoutMs)
+        if (statRes.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, statRes)
+        }
+        val isDirectory = statRes.stdout.trim().startsWith("d")
+
+        val items = if (isDirectory) {
+            val listRes = execShell("ls -1 '$safePath'", request.timeoutMs)
+            val children = listRes.stdout.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            listOf(safePath) + children.map { "$safePath/$it" }
+        } else {
+            listOf(safePath)
+        }
+
+        if (!args.confirm) {
+            val preview = EnvelopeCodec.json.encodeToJsonElement(
+                FilesDeleteResult(path = safePath, deleted = false, items = items),
+            ).jsonObject
+            return okResult(request, deviceId, data = preview)
+        }
+
+        // 鐵律③：結構化刪除僅允許 rm 或 rm -r，嚴禁 rm -rf
+        val deleteCmd = FileListParser.buildDeleteCommand(safePath, isDirectory)
+        val delRes = execShell(deleteCmd, request.timeoutMs)
+        if (delRes.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, delRes)
+        }
+        val result = EnvelopeCodec.json.encodeToJsonElement(
+            FilesDeleteResult(path = safePath, deleted = true, items = items),
+        ).jsonObject
+        return okResult(request, deviceId, delRes.exitCode, delRes.stdout, delRes.stderr, result)
+    }
+
     private fun shellToCmdResult(request: CmdRequest, deviceId: String, shellResult: ShellResult): CmdResult {
         if (shellResult.timedOut) {
             return CmdResult(
@@ -690,5 +901,6 @@ class AgentCommandExecutor(
         private val ALLOWED_APPOP_MODES = setOf("allow", "ignore", "deny", "default", "foreground")
         private val WM_SIZE_REGEX = Regex("^\\d{3,5}x\\d{3,5}$")
         private const val UI_DUMP_PATH = "/sdcard/window_dump.xml"
+        private const val FILE_CHUNK_SIZE_BYTES = 256 * 1024
     }
 }
