@@ -175,6 +175,7 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | `apk.uninstall` | { packageName } | {} | P2-05 |
 | `app.forceStop` | { packageName } | {} | P2-04 |
 | `app.clearCache` | { packageName } | { freedBytes } | P2-05 |
+| `appops.query` | { packageName } | { packageName, ops[] } | P2-04 |
 | `appops.set` | { packageName, op, mode } | {} | P2-04 |
 | `app.freeze` / `app.unfreeze` | { packageName } | {} | P2-03 |
 | `network.setMode` | { preferred: "4g" 或 "auto" } | { applied, actualGen, snapshotValue? } | P2-03 |

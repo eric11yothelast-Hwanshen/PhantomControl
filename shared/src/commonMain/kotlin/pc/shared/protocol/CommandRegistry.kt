@@ -10,7 +10,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 2
+const val PROTOCOL_REGISTRY_VERSION: Int = 3
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -57,6 +57,18 @@ object CommandRegistry {
     /** 解凍指定套件（pm unsuspend） */
     const val APP_UNFREEZE = "app.unfreeze"
 
+    /** 擷取裝置行程記憶體快照 */
+    const val PROC_SNAPSHOT = "proc.snapshot"
+
+    /** 強制停止指定套件（am force-stop） */
+    const val APP_FORCE_STOP = "app.forceStop"
+
+    /** 查詢指定套件 AppOps 權限狀態 */
+    const val APPOPS_QUERY = "appops.query"
+
+    /** 設定指定套件 AppOps 權限模式 */
+    const val APPOPS_SET = "appops.set"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -65,6 +77,10 @@ object CommandRegistry {
         DND_DISABLE,
         APP_FREEZE,
         APP_UNFREEZE,
+        PROC_SNAPSHOT,
+        APP_FORCE_STOP,
+        APPOPS_QUERY,
+        APPOPS_SET,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -113,7 +129,7 @@ data class NetworkSetModeResult(
 )
 
 /**
- * 單一套件名稱 args 模型（供 `app.freeze`、`app.unfreeze` 等命令共用）。
+ * 單一套件名稱 args 模型（供 `app.freeze`、`app.unfreeze`、`app.forceStop`、`appops.query` 共用）。
  */
 @Serializable
 data class AppPackageArgs(
@@ -126,4 +142,60 @@ data class AppPackageArgs(
 @Serializable
 data class DndResult(
     val previousMode: String? = null,
+)
+
+/**
+ * `proc.snapshot` 命令的 args 模型。
+ */
+@Serializable
+data class ProcSnapshotArgs(
+    val scope: String = "meminfo",
+)
+
+/**
+ * 單一行程記憶體使用項目（單位 MB）。
+ */
+@Serializable
+data class ProcessMemoryEntry(
+    val packageName: String,
+    val pid: Int,
+    val rssMb: Double,
+    val pssMb: Double,
+)
+
+/**
+ * `proc.snapshot` 命令的回傳 data 模型。
+ */
+@Serializable
+data class ProcSnapshotResult(
+    val scope: String,
+    val processes: List<ProcessMemoryEntry>,
+)
+
+/**
+ * 單一 AppOps 條目。
+ */
+@Serializable
+data class AppOpEntry(
+    val op: String,
+    val mode: String,
+)
+
+/**
+ * `appops.query` 命令的回傳 data 模型。
+ */
+@Serializable
+data class AppOpsQueryResult(
+    val packageName: String,
+    val ops: List<AppOpEntry>,
+)
+
+/**
+ * `appops.set` 命令的 args 模型。
+ */
+@Serializable
+data class AppOpsSetArgs(
+    val packageName: String,
+    val op: String,
+    val mode: String,
 )

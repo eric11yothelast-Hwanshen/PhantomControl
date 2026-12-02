@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.appops.json",
+  "title": "appops.query / appops.set / app.forceStop schemas",
+  "type": "object",
+  "properties": {
+    "appops.query.args": {
+      "type": "object",
+      "required": ["packageName"],
+      "properties": { "packageName": { "type": "string" } }
+    },
+    "appops.query.data": {
+      "type": "object",
+      "required": ["packageName", "ops"],
+      "properties": {
+        "packageName": { "type": "string" },
+        "ops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["op", "mode"],
+            "properties": {
+              "op": { "type": "string" },
+              "mode": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "appops.set.args": {
+      "type": "object",
+      "required": ["packageName", "op", "mode"],
+      "properties": {
+        "packageName": { "type": "string" },
+        "op": { "type": "string" },
+        "mode": { "type": "string", "enum": ["allow", "ignore", "deny", "default", "foreground"] }
+      }
+    },
+    "app.forceStop.args": {
+      "type": "object",
+      "required": ["packageName"],
+      "properties": { "packageName": { "type": "string" } }
+    }
+  }
+}

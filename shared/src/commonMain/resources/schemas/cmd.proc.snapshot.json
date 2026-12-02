@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.proc.snapshot.json",
+  "title": "proc.snapshot args & result",
+  "type": "object",
+  "properties": {
+    "args": {
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "enum": ["meminfo", "power"], "default": "meminfo" }
+      }
+    },
+    "data": {
+      "type": "object",
+      "required": ["scope", "processes"],
+      "properties": {
+        "scope": { "type": "string" },
+        "processes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["packageName", "pid", "rssMb", "pssMb"],
+            "properties": {
+              "packageName": { "type": "string" },
+              "pid": { "type": "integer" },
+              "rssMb": { "type": "number" },
+              "pssMb": { "type": "number" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
