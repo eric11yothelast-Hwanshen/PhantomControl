@@ -177,4 +177,60 @@ class ConnectionWatchdogTest {
 
         wiring.stop()
     }
+
+    @Test
+    fun notifyNetworkRestoredWakesBackoffImmediately() = runTest {
+        val watchdog = ConnectionWatchdog(initialDelayMs = 30_000L, maxDelayMs = 30_000L)
+        var networkUp = false
+        val sessions = mutableListOf<ControllableSession>()
+
+        val transport = object : PcWsTransport {
+            override suspend fun connect(url: String): PcWsSession {
+                if (!networkUp) {
+                    throw IOException("Network is unreachable")
+                }
+                val s = ControllableSession()
+                s.pushIncoming(
+                    EnvelopeCodec.encode(
+                        ServerWelcome(
+                            msgId = "w-wake",
+                            ts = 100L,
+                            ok = true,
+                            serverVersion = "0.2.0",
+                            heartbeatMs = 5_000,
+                            commandRegistryVersion = 1,
+                        ),
+                    ),
+                )
+                sessions += s
+                return s
+            }
+        }
+
+        val wiring = PcWiring(transport = transport, watchdog = watchdog)
+        val config = AgentConnectionConfig(
+            host = "192.168.1.5",
+            port = 48071,
+            authToken = "ephemeral-${UUID.randomUUID()}",
+        )
+
+        wiring.start(this, config, "dev-wake", sampleInfo, Capabilities.V2)
+        runCurrent()
+
+        // 首次失敗進入 30 秒退避
+        assertIs<ConnectionState.Reconnecting>(wiring.state.value)
+        assertEquals(0, sessions.size)
+
+        // 僅推進 500ms 後呼叫 notifyNetworkRestored，應立即喚醒重連而不需等 30 秒
+        advanceTimeBy(500L)
+        networkUp = true
+        wiring.notifyNetworkRestored()
+        runCurrent()
+
+        assertEquals(1, sessions.size)
+        assertIs<ConnectionState.Connected>(wiring.state.value)
+        assertEquals(0, watchdog.currentAttempt())
+
+        wiring.stop()
+    }
 }

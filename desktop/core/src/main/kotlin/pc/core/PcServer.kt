@@ -72,9 +72,15 @@ class PcServer(
     private val onAgentChunk: (CmdChunk) -> Unit = {},
     private val onAgentChunkEnd: (CmdChunkEnd) -> Unit = {},
     private val dangerousCommandFilter: DangerousCommandFilter = commandRouter.dangerousCommandFilter,
+    private val mdnsAdvertiser: MdnsAdvertiser? = null,
+    private val serverNameProvider: () -> String = { LocalNetworkInfo.getHostDisplayName() },
 ) {
     private var engine: EmbeddedServer<*, *>? = null
     private var apiEngine: EmbeddedServer<*, *>? = null
+
+    @Volatile
+    var lastStartError: String? = null
+        private set
 
     val isRunning: Boolean
         get() = engine != null
@@ -87,6 +93,7 @@ class PcServer(
     @Synchronized
     fun start(wait: Boolean = false) {
         if (engine != null) return
+        lastStartError = null
         tokenStore.getOrCreateToken()
 
         val separateApiServer =
@@ -94,23 +101,34 @@ class PcServer(
                 config.listenHost != "::" &&
                 !config.listenHost.equals(config.apiListenHost, ignoreCase = true)
 
-        if (separateApiServer) {
-            val wsServer = embeddedServer(CIO, host = config.listenHost, port = config.port) {
-                configureWebSocketRoutes(this)
+        try {
+            if (separateApiServer) {
+                val wsServer = embeddedServer(CIO, host = config.listenHost, port = config.port) {
+                    configureWebSocketRoutes(this)
+                }
+                val localApiServer = embeddedServer(CIO, host = config.apiListenHost, port = config.port) {
+                    configureApiRoutes(this)
+                }
+                localApiServer.start(wait = false)
+                wsServer.start(wait = wait)
+                apiEngine = localApiServer
+                engine = wsServer
+            } else {
+                val server = embeddedServer(CIO, host = config.listenHost, port = config.port) {
+                    configureApplication(this)
+                }
+                server.start(wait = wait)
+                engine = server
             }
-            val localApiServer = embeddedServer(CIO, host = config.apiListenHost, port = config.port) {
-                configureApiRoutes(this)
-            }
-            localApiServer.start(wait = false)
-            wsServer.start(wait = wait)
-            apiEngine = localApiServer
-            engine = wsServer
-        } else {
-            val server = embeddedServer(CIO, host = config.listenHost, port = config.port) {
-                configureApplication(this)
-            }
-            server.start(wait = wait)
-            engine = server
+            mdnsAdvertiser?.start(port = config.port, serverName = serverNameProvider())
+        } catch (e: Exception) {
+            apiEngine?.stop(200, 500)
+            apiEngine = null
+            engine?.stop(200, 500)
+            engine = null
+            mdnsAdvertiser?.stop()
+            lastStartError = formatStartError(e, config.port)
+            throw e
         }
     }
 
@@ -119,11 +137,25 @@ class PcServer(
      */
     @Synchronized
     fun stop(gracePeriodMillis: Long = 500, timeoutMillis: Long = 2_000) {
+        mdnsAdvertiser?.stop()
         apiEngine?.stop(gracePeriodMillis, timeoutMillis)
         apiEngine = null
         engine?.stop(gracePeriodMillis, timeoutMillis)
         engine = null
         deviceManager.clear()
+    }
+
+    private fun formatStartError(error: Throwable, port: Int): String {
+        val chain = generateSequence(error) { it.cause }
+        val isBindError = chain.any {
+            it is java.net.BindException ||
+                it.message?.contains("Address already in use", ignoreCase = true) == true
+        }
+        return if (isBindError) {
+            "埠 $port 已被其他程式占用，請關閉占用程式或改用其他埠號。"
+        } else {
+            "伺服器啟動失敗：${error.message ?: error::class.simpleName}"
+        }
     }
 
     /**

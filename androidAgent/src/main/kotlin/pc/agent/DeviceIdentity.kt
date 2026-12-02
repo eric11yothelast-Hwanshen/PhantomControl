@@ -62,6 +62,7 @@ data class AgentConnectionConfig(
     val host: String = "",
     val port: Int = DEFAULT_PORT,
     val authToken: String = "",
+    val serverName: String = "",
 ) {
     val isReady: Boolean
         get() = host.isNotBlank() && port in 1..65535 && authToken.isNotBlank()
@@ -72,7 +73,7 @@ data class AgentConnectionConfig(
 }
 
 /**
- * 讀寫 Server host / port / authToken 設定的儲存層。
+ * 讀寫 Server host / port / authToken / serverName 設定的儲存層。
  */
 class AgentSettingsStore(
     private val dataStore: DataStore<Preferences>,
@@ -82,6 +83,7 @@ class AgentSettingsStore(
             host = prefs[KEY_SERVER_HOST].orEmpty(),
             port = prefs[KEY_SERVER_PORT] ?: AgentConnectionConfig.DEFAULT_PORT,
             authToken = prefs[KEY_AUTH_TOKEN].orEmpty(),
+            serverName = prefs[KEY_SERVER_NAME].orEmpty(),
         )
     }
 
@@ -90,6 +92,7 @@ class AgentSettingsStore(
             prefs[KEY_SERVER_HOST] = config.host.trim()
             prefs[KEY_SERVER_PORT] = config.port
             prefs[KEY_AUTH_TOKEN] = config.authToken.trim()
+            prefs[KEY_SERVER_NAME] = config.serverName.trim()
         }
     }
 
@@ -97,6 +100,7 @@ class AgentSettingsStore(
         val KEY_SERVER_HOST = stringPreferencesKey("server_host")
         val KEY_SERVER_PORT = intPreferencesKey("server_port")
         val KEY_AUTH_TOKEN = stringPreferencesKey("auth_token")
+        val KEY_SERVER_NAME = stringPreferencesKey("server_name")
 
         fun fromContext(context: Context): AgentSettingsStore =
             AgentSettingsStore(context.applicationContext.agentPrefsDataStore)

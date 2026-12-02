@@ -102,6 +102,7 @@ dependencies {
 
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.zxing.android.embedded)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlinx.coroutines.test)
