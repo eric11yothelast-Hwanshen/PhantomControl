@@ -10,7 +10,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 5
+const val PROTOCOL_REGISTRY_VERSION: Int = 6
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -84,6 +84,15 @@ object CommandRegistry {
     /** 退訂 Logcat 串流並終止對應進程 */
     const val LOGCAT_UNSUBSCRIBE = "logcat.unsubscribe"
 
+    /** 寫入裝置剪貼簿 */
+    const val CLIPBOARD_SET = "clipboard.set"
+
+    /** 讀取裝置剪貼簿 */
+    const val CLIPBOARD_GET = "clipboard.get"
+
+    /** 啟用或停用系統級剪貼簿監聽 */
+    const val CLIPBOARD_SET_LISTENER = "clipboard.setListener"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -101,6 +110,9 @@ object CommandRegistry {
         DISPLAY_SET,
         LOGCAT_SUBSCRIBE,
         LOGCAT_UNSUBSCRIBE,
+        CLIPBOARD_SET,
+        CLIPBOARD_GET,
+        CLIPBOARD_SET_LISTENER,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -299,4 +311,28 @@ data class LogcatSubscribeResult(
 @Serializable
 data class LogcatUnsubscribeArgs(
     val subscriptionId: String,
+)
+
+/**
+ * `clipboard.set` 命令的 args 模型。
+ */
+@Serializable
+data class ClipboardSetArgs(
+    val text: String,
+)
+
+/**
+ * `clipboard.get` 命令的回傳 data 模型。
+ */
+@Serializable
+data class ClipboardGetResult(
+    val text: String,
+)
+
+/**
+ * `clipboard.setListener` 命令的 args 模型。
+ */
+@Serializable
+data class ClipboardSetListenerArgs(
+    val enabled: Boolean,
 )

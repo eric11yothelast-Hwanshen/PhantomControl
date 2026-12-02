@@ -6,6 +6,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import pc.service.ClipboardResult
 import pc.service.ShellResult
 import pc.shared.protocol.ApkInstallArgs
 import pc.shared.protocol.ApkInstallResult
@@ -13,6 +14,9 @@ import pc.shared.protocol.AppClearCacheResult
 import pc.shared.protocol.AppOpsQueryResult
 import pc.shared.protocol.AppOpsSetArgs
 import pc.shared.protocol.AppPackageArgs
+import pc.shared.protocol.ClipboardGetResult
+import pc.shared.protocol.ClipboardSetArgs
+import pc.shared.protocol.ClipboardSetListenerArgs
 import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdRequest
 import pc.shared.protocol.CmdResult
@@ -34,6 +38,15 @@ import pc.shared.protocol.ShellExecArgs
 import java.util.UUID
 
 /**
+ * 剪貼簿 AIDL 橋接介面（便於單元測試以 fake binder 驗證）。
+ */
+interface AgentClipboardBridge {
+    fun setClipboard(text: String): ClipboardResult
+    fun getClipboard(): ClipboardResult
+    fun setListenerEnabled(enabled: Boolean): Boolean
+}
+
+/**
  * Android Agent 命令執行器：
  * 所有高權限動作一律透過注入的 [execShell]（底層為 AIDL `IPhantomAgentService.exec`）執行，
  * 嚴禁直接呼叫系統指令；所有改動系統狀態的命令在修改前必先快照原值並於還原時恢復。
@@ -43,6 +56,7 @@ class AgentCommandExecutor(
     private val detectCellularGen: suspend () -> String = { "unknown" },
     private val streamAssembler: StreamAssembler? = null,
     private val logcatSessionManager: LogcatSessionManager? = null,
+    private val clipboardBridge: AgentClipboardBridge? = null,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -71,6 +85,9 @@ class AgentCommandExecutor(
         CommandRegistry.DISPLAY_SET -> handleDisplaySet(request, deviceId)
         CommandRegistry.LOGCAT_SUBSCRIBE -> handleLogcatSubscribe(request, deviceId)
         CommandRegistry.LOGCAT_UNSUBSCRIBE -> handleLogcatUnsubscribe(request, deviceId)
+        CommandRegistry.CLIPBOARD_SET -> handleClipboardSet(request, deviceId)
+        CommandRegistry.CLIPBOARD_GET -> handleClipboardGet(request, deviceId)
+        CommandRegistry.CLIPBOARD_SET_LISTENER -> handleClipboardSetListener(request, deviceId)
         else -> errorResult(
             request = request,
             deviceId = deviceId,
@@ -465,6 +482,52 @@ class AgentCommandExecutor(
         }
         manager.unsubscribe(args.subscriptionId)
         return okResult(request, deviceId, data = buildJsonObject {})
+    }
+
+    private fun handleClipboardSet(request: CmdRequest, deviceId: String): CmdResult {
+        val bridge = clipboardBridge
+            ?: return errorResult(request, deviceId, ErrorCodes.CAPABILITY_MISSING, "剪貼簿橋接器尚未初始化")
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<ClipboardSetArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "clipboard.set 參數錯誤：${e.message}")
+        }
+        val res = bridge.setClipboard(args.text)
+        return if (res.ok) {
+            okResult(request, deviceId, data = buildJsonObject {})
+        } else {
+            errorResult(request, deviceId, ErrorCodes.SHELL_FAILED, res.error.ifBlank { "寫入剪貼簿失敗" })
+        }
+    }
+
+    private fun handleClipboardGet(request: CmdRequest, deviceId: String): CmdResult {
+        val bridge = clipboardBridge
+            ?: return errorResult(request, deviceId, ErrorCodes.CAPABILITY_MISSING, "剪貼簿橋接器尚未初始化")
+        val res = bridge.getClipboard()
+        return if (res.ok) {
+            val data = EnvelopeCodec.json.encodeToJsonElement(
+                ClipboardGetResult(text = res.text),
+            ).jsonObject
+            okResult(request, deviceId, data = data)
+        } else {
+            errorResult(request, deviceId, ErrorCodes.SHELL_FAILED, res.error.ifBlank { "讀取剪貼簿失敗" })
+        }
+    }
+
+    private fun handleClipboardSetListener(request: CmdRequest, deviceId: String): CmdResult {
+        val bridge = clipboardBridge
+            ?: return errorResult(request, deviceId, ErrorCodes.CAPABILITY_MISSING, "剪貼簿橋接器尚未初始化")
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<ClipboardSetListenerArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "clipboard.setListener 參數錯誤：${e.message}")
+        }
+        val ok = bridge.setListenerEnabled(args.enabled)
+        return if (ok) {
+            okResult(request, deviceId, data = buildJsonObject {})
+        } else {
+            errorResult(request, deviceId, ErrorCodes.SHELL_FAILED, "設定剪貼簿監聽器失敗")
+        }
     }
 
     private fun shellToCmdResult(request: CmdRequest, deviceId: String, shellResult: ShellResult): CmdResult {

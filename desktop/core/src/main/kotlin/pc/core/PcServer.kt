@@ -32,6 +32,7 @@ import pc.shared.protocol.CmdResult
 import pc.shared.protocol.CommandRegistry
 import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
+import pc.shared.protocol.EventClipboardChanged
 import pc.shared.protocol.EventLogcat
 import pc.shared.protocol.PcError
 import pc.shared.protocol.ProtocolViolationException
@@ -63,6 +64,7 @@ class PcServer(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val onCmdResult: (CmdResult) -> Unit = { commandRouter.onResult(it) },
+    private val onClipboardChanged: suspend (EventClipboardChanged) -> Unit = {},
     private val dangerousCommandFilter: DangerousCommandFilter = commandRouter.dangerousCommandFilter,
 ) {
     private var engine: EmbeddedServer<*, *>? = null
@@ -411,6 +413,7 @@ class PcServer(
                             is AgentPong -> deviceManager.recordPong(session.deviceId, clockMs())
                             is TelemetryFrame -> telemetryStore.record(msg)
                             is EventLogcat -> logcatBuffer.record(msg)
+                            is EventClipboardChanged -> onClipboardChanged(msg)
                             is CmdResult -> onCmdResult(msg)
                             else -> Unit
                         }
