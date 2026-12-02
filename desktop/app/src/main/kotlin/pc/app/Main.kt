@@ -181,6 +181,8 @@ fun main() = application {
         }
     }
 
+    val windowIcon = remember { AppBranding.loadAppIconPainter() }
+
     Window(
         onCloseRequest = {
             focusSession.stopTicker()
@@ -190,6 +192,7 @@ fun main() = application {
             exitApplication()
         },
         title = "幻控 PhantomControl 戰情室",
+        icon = windowIcon,
         state = rememberWindowState(width = 1180.dp, height = 760.dp),
     ) {
         val devices by deviceManager.devices.collectAsState()
