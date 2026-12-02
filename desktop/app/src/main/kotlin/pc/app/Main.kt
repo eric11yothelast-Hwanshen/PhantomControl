@@ -53,6 +53,7 @@ import pc.core.SceneEngine
 import pc.core.ServerConfigStore
 import pc.core.TelemetryStore
 import pc.core.TokenStore
+import pc.core.VDisplayManager
 
 private enum class AppPage(val label: String) {
     DASHBOARD("儀表板"),
@@ -64,17 +65,18 @@ private enum class AppPage(val label: String) {
     FOCUS("專注"),
     FILES("檔案"),
     KEYMAPPER("按鍵"),
+    VDISPLAY("副屏"),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿 / 專注 / 檔案 / 按鍵）
+ * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿 / 專注 / 檔案 / 按鍵 / 副屏）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
     val configStore = remember { ServerConfigStore() }
-    val config = remember { configStore.loadOrCreate() }
+    var config by remember { mutableStateOf(configStore.loadOrCreate()) }
     val tokenStore = remember { TokenStore() }
     val token = remember { tokenStore.getOrCreateToken() }
     val deviceManager = remember { DeviceManager() }
@@ -83,6 +85,7 @@ fun main() = application {
     val logcatBuffer = remember { LogcatBuffer() }
     val fileDownloadAssembler = remember { FileDownloadAssembler() }
     val fileTransferService = remember { FileTransferService(deviceManager, commandRouter, fileDownloadAssembler) }
+    val vDisplayManager = remember { VDisplayManager() }
     val windowsHotkeyManager = remember { WindowsHotkeyManager() }
     val keyMapperService = remember {
         KeyMapperService(
@@ -287,6 +290,18 @@ fun main() = application {
                                 AppPage.KEYMAPPER -> KeyMapperPanel(
                                     devices = devices,
                                     keyMapperService = keyMapperService,
+                                )
+
+                                AppPage.VDISPLAY -> VDisplayPanel(
+                                    devices = devices,
+                                    commandRouter = commandRouter,
+                                    vDisplayManager = vDisplayManager,
+                                    scrcpyPath = config.scrcpyPath,
+                                    onUpdateScrcpyPath = { newPath ->
+                                        val updated = config.copy(scrcpyPath = newPath)
+                                        config = updated
+                                        configStore.save(updated)
+                                    },
                                 )
                             }
                         }

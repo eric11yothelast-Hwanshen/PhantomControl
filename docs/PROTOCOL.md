@@ -192,7 +192,7 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | `ui.hierarchy` | { format } | { format, xml? 或 json? } | P3-01 |
 | `keymapper.bind` | { keyCombo, action } | { bindingId } | P3-03 |
 | `input.key` | { keyCode, longPress? } | {} | P3-03 |
-| `vdisplay.create` / `vdisplay.destroy` | { width, height, dpi, packageName } | { displayId } | P3-04 |
+| `vdisplay.create` / `vdisplay.destroy` | { width, height, dpi, packageName, videoCodec?, adbSerial? } / { displayId } | { displayId, state } / {} | P3-04（desktop-local，不派發至裝置） |
 
 新增命令規則：先加 shared 模型與 schema、再兩端實作；Server 對未註冊 cmd 回 `error(capability_missing)`。
 

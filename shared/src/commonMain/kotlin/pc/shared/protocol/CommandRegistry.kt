@@ -11,7 +11,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 10
+const val PROTOCOL_REGISTRY_VERSION: Int = 11
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -118,6 +118,12 @@ object CommandRegistry {
     /** 遠端模擬安全按鍵輸入（僅允許安全鍵白名單，KEYCODE_POWER 預設禁用） */
     const val INPUT_KEY = "input.key"
 
+    /** 建立 scrcpy 虛擬副屏單 App 串流（desktop-local 命令，不派發至裝置） */
+    const val VDISPLAY_CREATE = "vdisplay.create"
+
+    /** 終止 scrcpy 虛擬副屏進程並銷毀虛擬顯示器（desktop-local 命令） */
+    const val VDISPLAY_DESTROY = "vdisplay.destroy"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -146,6 +152,8 @@ object CommandRegistry {
         FILES_DELETE,
         KEYMAPPER_BIND,
         INPUT_KEY,
+        VDISPLAY_CREATE,
+        VDISPLAY_DESTROY,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -514,3 +522,33 @@ object SafeKeyCodes {
 
     fun isAllowed(keyCode: String): Boolean = resolveKeyCodeInt(keyCode) != null
 }
+
+/**
+ * `vdisplay.create` 命令 args 模型（desktop-local，不派發至裝置）。
+ */
+@Serializable
+data class VDisplayCreateArgs(
+    val width: Int = 1920,
+    val height: Int = 1080,
+    val dpi: Int = 320,
+    val packageName: String,
+    val videoCodec: String = "h265",
+    val adbSerial: String? = null,
+)
+
+/**
+ * `vdisplay.create` 命令回傳 data 模型。
+ */
+@Serializable
+data class VDisplayCreateResult(
+    val displayId: String,
+    val state: String,
+)
+
+/**
+ * `vdisplay.destroy` 命令 args 模型（desktop-local）。
+ */
+@Serializable
+data class VDisplayDestroyArgs(
+    val displayId: String,
+)
