@@ -62,11 +62,24 @@ fun AgentSettingsScreen(
     onResetDefaults: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onReplayOnboarding: () -> Unit = {},
 ) {
     var showToken by rememberSaveable { mutableStateOf(false) }
     var deviceNameDraft by remember(preferences.deviceDisplayName) { mutableStateOf(preferences.deviceDisplayName) }
     var showBatteryGuide by rememberSaveable { mutableStateOf(false) }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val appearanceTitle = stringResource(R.string.settings_cat_appearance)
+    val connectionTitle = stringResource(R.string.settings_cat_connection)
+    val featuresTitle = stringResource(R.string.settings_cat_features)
+    val updatesTitle = stringResource(R.string.settings_cat_updates)
+
+    val showAppearance = AgentSettingsCategoryId.APPEARANCE.matchesQuery(searchQuery, appearanceTitle)
+    val showConnection = AgentSettingsCategoryId.CONNECTION.matchesQuery(searchQuery, connectionTitle)
+    val showFeatures = AgentSettingsCategoryId.FEATURES.matchesQuery(searchQuery, featuresTitle)
+    val showUpdates = AgentSettingsCategoryId.UPDATES.matchesQuery(searchQuery, updatesTitle)
+    val forceExpand = searchQuery.isNotBlank()
 
     Column(
         modifier = Modifier
@@ -80,11 +93,28 @@ fun AgentSettingsScreen(
             style = MaterialTheme.typography.headlineSmall,
         )
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text(stringResource(R.string.settings_search_placeholder)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (!showAppearance && !showConnection && !showFeatures && !showUpdates) {
+            Text(
+                text = stringResource(R.string.settings_search_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         // 1. 外觀與語言（6 項：語言、佈景主題、動態色彩、字級、減少動畫、卡片圓角）
-        CollapsibleSettingsCategory(
-            title = stringResource(R.string.settings_cat_appearance),
+        if (showAppearance) CollapsibleSettingsCategory(
+            title = appearanceTitle,
             reduceMotion = reduceMotion,
             initialExpanded = true,
+            forceExpanded = forceExpand,
         ) {
             SettingBlockLabel(stringResource(R.string.term_language), "")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,10 +199,11 @@ fun AgentSettingsScreen(
         }
 
         // 2. 連線與背景運作（6 項：裝置名稱、遙測間隔、心跳間隔、自動重連、前景服務、電池優化引導）
-        CollapsibleSettingsCategory(
-            title = stringResource(R.string.settings_cat_connection),
+        if (showConnection) CollapsibleSettingsCategory(
+            title = connectionTitle,
             reduceMotion = reduceMotion,
             initialExpanded = true,
+            forceExpanded = forceExpand,
         ) {
             OutlinedTextField(
                 value = deviceNameDraft,
@@ -257,10 +288,11 @@ fun AgentSettingsScreen(
         }
 
         // 3. 功能與輸入（5 項：剪貼簿回報、藍牙媒體鍵、音量組合鍵無障礙、連線通知、震動回饋）
-        CollapsibleSettingsCategory(
-            title = stringResource(R.string.settings_cat_features),
+        if (showFeatures) CollapsibleSettingsCategory(
+            title = featuresTitle,
             reduceMotion = reduceMotion,
             initialExpanded = false,
+            forceExpanded = forceExpand,
         ) {
             SettingSwitchRow(
                 title = stringResource(R.string.pref_clipboard_report_title),
@@ -298,11 +330,12 @@ fun AgentSettingsScreen(
             )
         }
 
-        // 4. 更新與診斷（5 項：自動檢查更新、更新通道、診斷資訊、Token 管理、還原預設值）
-        CollapsibleSettingsCategory(
-            title = stringResource(R.string.settings_cat_updates),
+        // 4. 更新與診斷（6 項：自動檢查更新、更新通道、診斷資訊、Token 管理、重看新手引導、還原預設值）
+        if (showUpdates) CollapsibleSettingsCategory(
+            title = updatesTitle,
             reduceMotion = reduceMotion,
             initialExpanded = false,
+            forceExpanded = forceExpand,
         ) {
             SettingSwitchRow(
                 title = stringResource(R.string.pref_auto_update_title),
@@ -376,6 +409,18 @@ fun AgentSettingsScreen(
 
             HorizontalDivider()
             SettingBlockLabel(
+                stringResource(R.string.pref_replay_onboarding_title),
+                stringResource(R.string.pref_replay_onboarding_desc),
+            )
+            OutlinedButton(
+                onClick = onReplayOnboarding,
+                shape = PhantomDesignTokens.ButtonShape,
+            ) {
+                Text(stringResource(R.string.btn_replay_onboarding))
+            }
+
+            HorizontalDivider()
+            SettingBlockLabel(
                 stringResource(R.string.pref_reset_defaults_title),
                 stringResource(R.string.pref_reset_defaults_desc),
             )
@@ -394,9 +439,11 @@ private fun CollapsibleSettingsCategory(
     title: String,
     reduceMotion: Boolean,
     initialExpanded: Boolean,
+    forceExpanded: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(initialExpanded) }
+    val isExpanded = forceExpanded || expanded
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -418,11 +465,11 @@ private fun CollapsibleSettingsCategory(
             ) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = null,
                 )
             }
-            if (expanded) {
+            if (isExpanded) {
                 content()
             }
         }

@@ -138,6 +138,8 @@ fun PhantomAgentApp(
     val systemReduceMotion = remember(context) { PhantomDesignTokens.isSystemReduceMotion(context) }
     val reduceMotion = systemReduceMotion || preferences.reduceMotion
     var selectedTab by rememberSaveable { mutableStateOf(AgentTab.DASHBOARD) }
+    var replayOnboarding by rememberSaveable { mutableStateOf(false) }
+    val showOnboarding = !preferences.onboardingCompleted || replayOnboarding
     val baseDensity = androidx.compose.ui.platform.LocalDensity.current
     val scaledDensity = remember(baseDensity, preferences.fontScale) {
         androidx.compose.ui.unit.Density(
@@ -154,80 +156,98 @@ fun PhantomAgentApp(
             dynamicColor = preferences.dynamicColor,
             cardCornerDp = preferences.cardCornerDp,
         ) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                contentWindowInsets = WindowInsets.safeDrawing,
-                bottomBar = {
-                    NavigationBar {
-                        AgentTab.entries.forEach { tab ->
-                            val label = stringResource(tab.labelRes)
-                            NavigationBarItem(
-                                selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = label) },
-                                label = { Text(label) },
-                            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    bottomBar = {
+                        NavigationBar {
+                            AgentTab.entries.forEach { tab ->
+                                val label = stringResource(tab.labelRes)
+                                NavigationBarItem(
+                                    selected = selectedTab == tab,
+                                    onClick = { selectedTab = tab },
+                                    icon = { Icon(tab.icon, contentDescription = label) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = {
+                                if (reduceMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    fadeIn(PhantomDesignTokens.pageSpring()) togetherWith fadeOut(PhantomDesignTokens.pageSpring())
+                                }
+                            },
+                            label = "agent_tab_transition",
+                        ) { tab ->
+                            when (tab) {
+                                AgentTab.DASHBOARD -> HomeScreen(
+                                    deviceId = deviceId,
+                                    shizukuStatus = shizukuStatus,
+                                    connectionState = connectionState,
+                                    savedConfig = savedConfig,
+                                    wifiStatus = wifiStatus,
+                                    discoveryState = discoveryState,
+                                    qrFeedback = qrFeedback,
+                                    reduceMotion = reduceMotion,
+                                    onInstallShizuku = onInstallShizuku,
+                                    onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
+                                    onSaveAndConnect = onSaveAndConnect,
+                                    onDisconnect = onDisconnect,
+                                    onScanQr = onScanQr,
+                                    onOpenAppSettings = onOpenAppSettings,
+                                    onStartDiscovery = onStartDiscovery,
+                                    onStopDiscovery = onStopDiscovery,
+                                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                                )
+
+                                AgentTab.SETTINGS -> AgentSettingsScreen(
+                                    preferences = preferences,
+                                    savedConfig = savedConfig,
+                                    deviceId = deviceId,
+                                    shizukuStatus = shizukuStatus,
+                                    connectionState = connectionState,
+                                    reduceMotion = reduceMotion,
+                                    onUpdatePreferences = onUpdatePreferences,
+                                    onSelectLanguage = onSelectLanguage,
+                                    onClearToken = onClearToken,
+                                    onResetDefaults = onResetDefaults,
+                                    onOpenBatterySettings = onOpenBatterySettings,
+                                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                                    onReplayOnboarding = { replayOnboarding = true },
+                                )
+
+                                AgentTab.ABOUT -> AgentAboutScreen(
+                                    updateChannel = preferences.updateChannel,
+                                )
+                            }
                         }
                     }
-                },
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
-                    AnimatedContent(
-                        targetState = selectedTab,
-                        transitionSpec = {
-                            if (reduceMotion) {
-                                EnterTransition.None togetherWith ExitTransition.None
-                            } else {
-                                fadeIn(PhantomDesignTokens.pageSpring()) togetherWith fadeOut(PhantomDesignTokens.pageSpring())
+                }
+
+                if (showOnboarding) {
+                    OnboardingOverlay(
+                        onComplete = {
+                            replayOnboarding = false
+                            if (!preferences.onboardingCompleted) {
+                                onUpdatePreferences(preferences.copy(onboardingCompleted = true))
                             }
                         },
-                        label = "agent_tab_transition",
-                    ) { tab ->
-                        when (tab) {
-                            AgentTab.DASHBOARD -> HomeScreen(
-                                deviceId = deviceId,
-                                shizukuStatus = shizukuStatus,
-                                connectionState = connectionState,
-                                savedConfig = savedConfig,
-                                wifiStatus = wifiStatus,
-                                discoveryState = discoveryState,
-                                qrFeedback = qrFeedback,
-                                reduceMotion = reduceMotion,
-                                onInstallShizuku = onInstallShizuku,
-                                onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
-                                onSaveAndConnect = onSaveAndConnect,
-                                onDisconnect = onDisconnect,
-                                onScanQr = onScanQr,
-                                onOpenAppSettings = onOpenAppSettings,
-                                onStartDiscovery = onStartDiscovery,
-                                onStopDiscovery = onStopDiscovery,
-                                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                            )
-
-                            AgentTab.SETTINGS -> AgentSettingsScreen(
-                                preferences = preferences,
-                                savedConfig = savedConfig,
-                                deviceId = deviceId,
-                                shizukuStatus = shizukuStatus,
-                                connectionState = connectionState,
-                                reduceMotion = reduceMotion,
-                                onUpdatePreferences = onUpdatePreferences,
-                                onSelectLanguage = onSelectLanguage,
-                                onClearToken = onClearToken,
-                                onResetDefaults = onResetDefaults,
-                                onOpenBatterySettings = onOpenBatterySettings,
-                                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                            )
-
-                            AgentTab.ABOUT -> AgentAboutScreen(
-                                updateChannel = preferences.updateChannel,
-                            )
-                        }
-                    }
+                        onInstallShizuku = onInstallShizuku,
+                        onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
+                        onOpenAppSettings = onOpenAppSettings,
+                        onScanQr = onScanQr,
+                    )
                 }
             }
         }
@@ -255,6 +275,13 @@ fun HomeScreen(
     onOpenAccessibilitySettings: () -> Unit = {},
 ) {
     val resolvedDeviceId = deviceId.ifBlank { stringResource(R.string.home_loading) }
+    val bannerState = remember(connectionState, wifiStatus, savedConfig.host) {
+        ConnectionHealthBannerResolver.resolve(
+            connectionState = connectionState,
+            wifiStatus = wifiStatus,
+            hasSavedHost = savedConfig.host.isNotBlank(),
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -271,6 +298,15 @@ fun HomeScreen(
             text = stringResource(R.string.home_device_id, resolvedDeviceId),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        ConnectionHealthBanner(
+            state = bannerState,
+            onReconnect = {
+                if (savedConfig.host.isNotBlank()) {
+                    onSaveAndConnect(savedConfig)
+                }
+            },
         )
 
         ShizukuStatusCard(

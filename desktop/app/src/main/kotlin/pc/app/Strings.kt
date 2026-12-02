@@ -220,6 +220,14 @@ object DesktopStrings {
         "update_checksum_failed" to "SHA-256 checksum mismatch! Installation aborted (fail-closed).",
         "update_manual_download" to "Open Release Page",
         "update_failed" to "Update failed: %s",
+
+        // Connection Health Banner (P5-08)
+        "dhealth_stopped_title" to "Server Stopped",
+        "dhealth_stopped_desc" to "Start the local server so your Android phone can connect.",
+        "dhealth_no_device_title" to "Waiting for Phone Connection",
+        "dhealth_no_device_desc" to "Server is running. Scan the Pairing QR from your Android phone on the same Wi-Fi.",
+        "dhealth_firewall_title" to "No LAN Address / Firewall Check Needed",
+        "dhealth_firewall_desc" to "No active LAN IPv4 address detected, or Windows Firewall may be blocking TCP 48071.",
     )
 
     val zhTwMap: Map<String, String> = mapOf(
@@ -373,5 +381,13 @@ object DesktopStrings {
         "update_checksum_failed" to "SHA-256 校驗不符！已基於 fail-closed 安全原則拒絕安裝。",
         "update_manual_download" to "前往 Release 頁面手動下載",
         "update_failed" to "更新失敗：%s",
+
+        // 連線健康橫幅（P5-08）
+        "dhealth_stopped_title" to "伺服器已停止",
+        "dhealth_stopped_desc" to "請啟動本機伺服器，讓 Android 手機透過區網連線。",
+        "dhealth_no_device_title" to "等待手機連線",
+        "dhealth_no_device_desc" to "伺服器運作中，請使用同 Wi-Fi 下的 Android 手機掃描配對 QR。",
+        "dhealth_firewall_title" to "未偵測區網位址或疑有防火牆阻擋",
+        "dhealth_firewall_desc" to "請確認電腦已連上區網 Wi-Fi，並確認 Windows 防火牆已放行 TCP 48071。",
     )
 }

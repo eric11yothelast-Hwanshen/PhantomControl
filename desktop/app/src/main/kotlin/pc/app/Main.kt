@@ -354,6 +354,22 @@ fun main() = application {
                             onDismiss = { showQrDialog = false },
                         )
                     }
+                    val healthBannerState = remember(running, startError, connectedDeviceCount, lanAddresses) {
+                        DesktopHealthBannerResolver.resolve(
+                            serverRunning = running,
+                            startError = startError,
+                            connectedDeviceCount = connectedDeviceCount,
+                            hasLanAddress = lanAddresses.isNotEmpty(),
+                        )
+                    }
+                    DesktopConnectionHealthBanner(
+                        state = healthBannerState,
+                        onStartServer = ::tryStartServer,
+                        onShowPairingQr = {
+                            lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
+                            showQrDialog = true
+                        },
+                    )
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxSize()) {
                         NavigationRail(
