@@ -32,6 +32,7 @@ import pc.shared.protocol.CmdResult
 import pc.shared.protocol.CommandRegistry
 import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
+import pc.shared.protocol.EventLogcat
 import pc.shared.protocol.PcError
 import pc.shared.protocol.ProtocolViolationException
 import pc.shared.protocol.ServerPing
@@ -53,6 +54,7 @@ class PcServer(
     val deviceManager: DeviceManager = DeviceManager(),
     val commandRouter: CommandRouter = CommandRouter(deviceManager),
     val telemetryStore: TelemetryStore = TelemetryStore(),
+    val logcatBuffer: LogcatBuffer = LogcatBuffer(),
     val config: ServerConfig = ServerConfig(),
     private val heartbeatIntervalMs: Long = DEFAULT_HEARTBEAT_INTERVAL_MS,
     private val heartbeatTimeoutMs: Long = DEFAULT_HEARTBEAT_TIMEOUT_MS,
@@ -408,6 +410,7 @@ class PcServer(
                         when (msg) {
                             is AgentPong -> deviceManager.recordPong(session.deviceId, clockMs())
                             is TelemetryFrame -> telemetryStore.record(msg)
+                            is EventLogcat -> logcatBuffer.record(msg)
                             is CmdResult -> onCmdResult(msg)
                             else -> Unit
                         }

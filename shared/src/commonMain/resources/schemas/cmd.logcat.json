@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.logcat.json",
+  "title": "logcat.subscribe / logcat.unsubscribe schemas",
+  "type": "object",
+  "properties": {
+    "logcat.subscribe.args": {
+      "type": "object",
+      "properties": {
+        "level": { "type": "string", "enum": ["V", "D", "I", "W", "E", "F"] },
+        "filter": { "type": "string" }
+      }
+    },
+    "logcat.subscribe.data": {
+      "type": "object",
+      "required": ["subscriptionId"],
+      "properties": {
+        "subscriptionId": { "type": "string" }
+      }
+    },
+    "logcat.unsubscribe.args": {
+      "type": "object",
+      "required": ["subscriptionId"],
+      "properties": {
+        "subscriptionId": { "type": "string" }
+      }
+    }
+  }
+}

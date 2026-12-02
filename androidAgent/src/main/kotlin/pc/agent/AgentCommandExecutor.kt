@@ -23,6 +23,9 @@ import pc.shared.protocol.DisplaySnapshot
 import pc.shared.protocol.DndResult
 import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
+import pc.shared.protocol.LogcatSubscribeArgs
+import pc.shared.protocol.LogcatSubscribeResult
+import pc.shared.protocol.LogcatUnsubscribeArgs
 import pc.shared.protocol.NetworkSetModeArgs
 import pc.shared.protocol.NetworkSetModeResult
 import pc.shared.protocol.ProcSnapshotArgs
@@ -39,6 +42,7 @@ class AgentCommandExecutor(
     private val execShell: suspend (command: String, timeoutMs: Int) -> ShellResult,
     private val detectCellularGen: suspend () -> String = { "unknown" },
     private val streamAssembler: StreamAssembler? = null,
+    private val logcatSessionManager: LogcatSessionManager? = null,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -65,6 +69,8 @@ class AgentCommandExecutor(
         CommandRegistry.APK_INSTALL -> handleApkInstall(request, deviceId)
         CommandRegistry.APP_CLEAR_CACHE -> handleAppClearCache(request, deviceId)
         CommandRegistry.DISPLAY_SET -> handleDisplaySet(request, deviceId)
+        CommandRegistry.LOGCAT_SUBSCRIBE -> handleLogcatSubscribe(request, deviceId)
+        CommandRegistry.LOGCAT_UNSUBSCRIBE -> handleLogcatUnsubscribe(request, deviceId)
         else -> errorResult(
             request = request,
             deviceId = deviceId,
@@ -432,6 +438,33 @@ class AgentCommandExecutor(
             ?: lines.lastOrNull()
             ?: return null
         return target.substringAfter(':', "").trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun handleLogcatSubscribe(request: CmdRequest, deviceId: String): CmdResult {
+        val manager = logcatSessionManager
+            ?: return errorResult(request, deviceId, ErrorCodes.CAPABILITY_MISSING, "Logcat 管理器尚未初始化")
+        val args = runCatching {
+            if (request.args.isEmpty()) LogcatSubscribeArgs() else EnvelopeCodec.json.decodeFromJsonElement<LogcatSubscribeArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "logcat.subscribe 參數錯誤：${e.message}")
+        }
+        val subId = manager.subscribe(deviceId = deviceId, minLevel = args.level, filter = args.filter)
+        val data = EnvelopeCodec.json.encodeToJsonElement(
+            LogcatSubscribeResult(subscriptionId = subId),
+        ).jsonObject
+        return okResult(request, deviceId, data = data)
+    }
+
+    private fun handleLogcatUnsubscribe(request: CmdRequest, deviceId: String): CmdResult {
+        val manager = logcatSessionManager
+            ?: return errorResult(request, deviceId, ErrorCodes.CAPABILITY_MISSING, "Logcat 管理器尚未初始化")
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<LogcatUnsubscribeArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "logcat.unsubscribe 參數錯誤：${e.message}")
+        }
+        manager.unsubscribe(args.subscriptionId)
+        return okResult(request, deviceId, data = buildJsonObject {})
     }
 
     private fun shellToCmdResult(request: CmdRequest, deviceId: String, shellResult: ShellResult): CmdResult {

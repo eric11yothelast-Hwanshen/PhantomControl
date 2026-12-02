@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var shizukuController: ShizukuController
     private lateinit var wiring: PcWiring
     private lateinit var telemetrySender: TelemetrySender
+    private lateinit var logcatManager: LogcatSessionManager
 
     private val deviceIdFlow = MutableStateFlow("載入中…")
 
@@ -40,6 +41,20 @@ class MainActivity : ComponentActivity() {
             onChunk = { chunk -> shizukuController.streamAssembler.onChunk(chunk) },
             onChunkEnd = { end -> shizukuController.streamAssembler.onChunkEnd(end) },
         )
+        logcatManager = LogcatSessionManager(
+            sendEvent = { evt -> wiring.sendMessage(evt) },
+        )
+        shizukuController.attachLogcatManager(logcatManager)
+
+        // 裝置離線時自動退訂全部 logcat 進程
+        lifecycleScope.launch {
+            wiring.state.collect { state ->
+                if (state !is ConnectionState.Connected) {
+                    logcatManager.unsubscribeAll()
+                }
+            }
+        }
+
         telemetrySender = TelemetrySender(
             connectionState = wiring.state,
             deviceIdProvider = { deviceIdFlow.value },
@@ -80,7 +95,10 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 },
-                onDisconnect = { wiring.stop() },
+                onDisconnect = {
+                    logcatManager.unsubscribeAll()
+                    wiring.stop()
+                },
             )
         }
     }
@@ -91,6 +109,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        logcatManager.unsubscribeAll()
         telemetrySender.stop()
         wiring.stop()
         shizukuController.unregisterListeners()

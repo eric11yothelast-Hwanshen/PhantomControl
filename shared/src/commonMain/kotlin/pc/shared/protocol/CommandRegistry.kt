@@ -10,7 +10,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 4
+const val PROTOCOL_REGISTRY_VERSION: Int = 5
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -78,6 +78,12 @@ object CommandRegistry {
     /** 設定或還原螢幕解析度、DPI 與更新率 */
     const val DISPLAY_SET = "display.set"
 
+    /** 訂閱 Logcat 即時串流 */
+    const val LOGCAT_SUBSCRIBE = "logcat.subscribe"
+
+    /** 退訂 Logcat 串流並終止對應進程 */
+    const val LOGCAT_UNSUBSCRIBE = "logcat.unsubscribe"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -93,6 +99,8 @@ object CommandRegistry {
         APK_INSTALL,
         APP_CLEAR_CACHE,
         DISPLAY_SET,
+        LOGCAT_SUBSCRIBE,
+        LOGCAT_UNSUBSCRIBE,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -266,4 +274,29 @@ data class DisplaySetArgs(
 @Serializable
 data class DisplaySetResult(
     val snapshot: DisplaySnapshot,
+)
+
+/**
+ * `logcat.subscribe` 命令的 args 模型。
+ */
+@Serializable
+data class LogcatSubscribeArgs(
+    val level: String? = null,
+    val filter: String? = null,
+)
+
+/**
+ * `logcat.subscribe` 命令的回傳 data 模型。
+ */
+@Serializable
+data class LogcatSubscribeResult(
+    val subscriptionId: String,
+)
+
+/**
+ * `logcat.unsubscribe` 命令的 args 模型。
+ */
+@Serializable
+data class LogcatUnsubscribeArgs(
+    val subscriptionId: String,
 )
