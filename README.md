@@ -67,6 +67,7 @@ PhantomControl 解決現有工具（單機 Shizuku 工具、高延遲 HTTP 輪�
 
 ## 版本紀錄
 
+- **v0.1.1（2026-12-02）**：發佈管線修正與穩定化，詳見 [CHANGELOG.md](CHANGELOG.md)。
 - **v0.1.0（2026-12-02）**：首版測試版（Pre-release），涵蓋 Phase 1~3 全功能與發佈管線，詳見 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 開發者建置與實機接線

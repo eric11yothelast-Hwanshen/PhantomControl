@@ -2,6 +2,15 @@
 
 本檔案遵循 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/) 格式，版本號遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.1.1] - 2026-12-02
+
+### Fixed
+
+- **發佈管線修復與乾跑支援**
+  - 放寬 `release.yml` 的 `apksigner` 紅線驗證條件為 `certificate DN:`，相容新版 Android build-tools 憑證輸出格式（同時保留 `CN=Android Debug` 拒絕條件）。
+  - 修正 Windows 桌面端打包失敗問題：將 `desktop/app/build.gradle.kts` 的 `description` 改為純 ASCII 字串（移除 CJK 與 em dash），避免 `jpackage.exe` 於 Windows 預設字碼頁環境下讀取參數檔失敗（exit code 1）。
+  - 新增 `release.yml` 的 `workflow_dispatch` 乾跑模式（`version` 與 `publish` 參數，預設僅建置與上傳 artifacts、不建立 Release）。
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
