@@ -87,6 +87,10 @@ class AgentSettingsStore(
         )
     }
 
+    val languageModeFlow: Flow<AppLanguageMode> = dataStore.data.map { prefs ->
+        AppLanguageMode.fromCode(prefs[KEY_APP_LANGUAGE])
+    }
+
     suspend fun save(config: AgentConnectionConfig) {
         dataStore.edit { prefs ->
             prefs[KEY_SERVER_HOST] = config.host.trim()
@@ -96,11 +100,18 @@ class AgentSettingsStore(
         }
     }
 
+    suspend fun saveLanguageMode(mode: AppLanguageMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_APP_LANGUAGE] = mode.code
+        }
+    }
+
     companion object {
         val KEY_SERVER_HOST = stringPreferencesKey("server_host")
         val KEY_SERVER_PORT = intPreferencesKey("server_port")
         val KEY_AUTH_TOKEN = stringPreferencesKey("auth_token")
         val KEY_SERVER_NAME = stringPreferencesKey("server_name")
+        val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
 
         fun fromContext(context: Context): AgentSettingsStore =
             AgentSettingsStore(context.applicationContext.agentPrefsDataStore)

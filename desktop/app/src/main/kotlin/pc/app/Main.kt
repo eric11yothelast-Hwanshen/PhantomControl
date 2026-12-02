@@ -56,29 +56,33 @@ import pc.core.TokenStore
 import pc.core.VDisplayManager
 import pc.core.WakelockHunterService
 
-private enum class AppPage(val label: String) {
-    DASHBOARD("儀表板"),
-    SCENES("場景"),
-    PROCESSES("行程"),
-    MAINTENANCE("維護"),
-    LOGCAT("Logcat"),
-    CLIPBOARD("剪貼簿"),
-    FOCUS("專注"),
-    FILES("檔案"),
-    KEYMAPPER("按鍵"),
-    VDISPLAY("副屏"),
-    WAKELOCK("喚醒鎖"),
+private enum class AppPage(val labelKey: String) {
+    DASHBOARD("nav_dashboard"),
+    SCENES("nav_scenes"),
+    PROCESSES("nav_processes"),
+    MAINTENANCE("nav_maintenance"),
+    LOGCAT("nav_logcat"),
+    CLIPBOARD("nav_clipboard"),
+    FOCUS("nav_focus"),
+    FILES("nav_files"),
+    KEYMAPPER("nav_key_mapper"),
+    VDISPLAY("nav_virtual_display"),
+    WAKELOCK("nav_wakelock"),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
- * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿 / 專注 / 檔案 / 按鍵 / 副屏 / 喚醒鎖）
+ * - 頂部伺服器狀態列（本機 LAN IP、連線裝置數、QR 配對、Token 檢視、語言切換、啟動／停止）
+ * - 左側導覽列（由 [DesktopStrings] 驅動即時中英切換）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
     val configStore = remember { ServerConfigStore() }
     var config by remember { mutableStateOf(configStore.loadOrCreate()) }
+    remember(config.language) {
+        DesktopStrings.setLanguage(AppLanguage.fromCode(config.language))
+        true
+    }
     val tokenStore = remember { TokenStore() }
     val token = remember { tokenStore.getOrCreateToken() }
     val deviceManager = remember { DeviceManager() }
@@ -182,6 +186,7 @@ fun main() = application {
     }
 
     val windowIcon = remember { AppBranding.loadAppIconPainter() }
+    val currentLanguage by DesktopStrings.languageFlow.collectAsState()
 
     Window(
         onCloseRequest = {
@@ -191,7 +196,7 @@ fun main() = application {
             server.stop()
             exitApplication()
         },
-        title = "幻控 PhantomControl 戰情室",
+        title = DesktopStrings.get("app_window_title", language = currentLanguage),
         icon = windowIcon,
         state = rememberWindowState(width = 1180.dp, height = 760.dp),
     ) {
@@ -220,6 +225,18 @@ fun main() = application {
                         connectedDeviceCount = connectedDeviceCount,
                         token = token,
                         showToken = showToken,
+                        currentLanguage = currentLanguage,
+                        onCycleLanguage = {
+                            val next = when (currentLanguage) {
+                                AppLanguage.SYSTEM -> AppLanguage.ZH_TW
+                                AppLanguage.ZH_TW -> AppLanguage.EN
+                                AppLanguage.EN -> AppLanguage.SYSTEM
+                            }
+                            DesktopStrings.setLanguage(next)
+                            val updated = config.copy(language = next.code)
+                            config = updated
+                            configStore.save(updated)
+                        },
                         onToggleShowToken = { showToken = !showToken },
                         onShowQr = {
                             lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
@@ -248,11 +265,12 @@ fun main() = application {
                     Row(modifier = Modifier.fillMaxSize()) {
                         NavigationRail(modifier = Modifier.fillMaxHeight().width(88.dp)) {
                             AppPage.entries.forEach { page ->
+                                val label = DesktopStrings.s(page.labelKey)
                                 NavigationRailItem(
                                     selected = currentPage == page,
                                     onClick = { currentPage = page },
-                                    icon = { Text(page.label.take(2)) },
-                                    label = { Text(page.label) },
+                                    icon = { Text(label.take(2)) },
+                                    label = { Text(label) },
                                 )
                             }
                         }
@@ -366,15 +384,22 @@ private fun ServerTopBar(
     connectedDeviceCount: Int,
     token: String,
     showToken: Boolean,
+    currentLanguage: AppLanguage,
+    onCycleLanguage: () -> Unit,
     onToggleShowToken: () -> Unit,
     onShowQr: () -> Unit,
     onToggleServer: () -> Unit,
 ) {
     val primaryIp = lanAddresses.firstOrNull()?.ipv4
     val deviceSummary = if (connectedDeviceCount > 0) {
-        "已連線 $connectedDeviceCount 台裝置"
+        DesktopStrings.s("topbar_devices_connected", connectedDeviceCount)
     } else {
-        "尚未有裝置連線"
+        DesktopStrings.s("topbar_no_devices")
+    }
+    val langLabel = when (currentLanguage) {
+        AppLanguage.SYSTEM -> DesktopStrings.s("lang_system")
+        AppLanguage.ZH_TW -> DesktopStrings.s("lang_zh_tw")
+        AppLanguage.EN -> DesktopStrings.s("lang_en")
     }
 
     Row(
@@ -390,7 +415,7 @@ private fun ServerTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "幻控 PhantomControl",
+                    text = DesktopStrings.s("app_window_title"),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
@@ -414,7 +439,7 @@ private fun ServerTopBar(
 
                 running && primaryIp != null -> {
                     Text(
-                        text = "$primaryIp（手機請填這個）｜埠號：$port｜若連不上請確認防火牆已放行",
+                        text = DesktopStrings.s("topbar_lan_hint", primaryIp, port),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -422,7 +447,7 @@ private fun ServerTopBar(
 
                 running -> {
                     Text(
-                        text = "伺服器執行中（埠號 $port），找不到區網 IPv4，請確認已連上 Wi-Fi",
+                        text = DesktopStrings.s("topbar_no_lan_ip", port),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -430,7 +455,7 @@ private fun ServerTopBar(
 
                 else -> {
                     Text(
-                        text = "伺服器已停止",
+                        text = DesktopStrings.s("topbar_server_stopped"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -450,19 +475,22 @@ private fun ServerTopBar(
                     )
                 }
             }
+            OutlinedButton(onClick = onCycleLanguage) {
+                Text("${DesktopStrings.s("term_language")}: $langLabel")
+            }
             Button(onClick = onShowQr) {
-                Text("顯示配對 QR")
+                Text(DesktopStrings.s("topbar_show_qr"))
             }
             OutlinedButton(onClick = onToggleShowToken) {
-                Text(if (showToken) "隱藏 Token" else "顯示 Token")
+                Text(DesktopStrings.s(if (showToken) "topbar_hide_token" else "topbar_show_token"))
             }
             if (running) {
                 OutlinedButton(onClick = onToggleServer) {
-                    Text("停止伺服器")
+                    Text(DesktopStrings.s("topbar_stop_server"))
                 }
             } else {
                 Button(onClick = onToggleServer) {
-                    Text("啟動伺服器")
+                    Text(DesktopStrings.s("topbar_start_server"))
                 }
             }
         }

@@ -19,6 +19,8 @@ data class ServerConfig(
     val apiListenHost: String = DEFAULT_API_LISTEN_HOST,
     /** scrcpy 執行檔路徑（空字串表示取系統 PATH 上之 `scrcpy`；不自動下載） */
     val scrcpyPath: String = "",
+    /** 桌面介面語言：system / zh-TW / en */
+    val language: String = "system",
 ) {
     companion object {
         const val DEFAULT_PORT: Int = 48071

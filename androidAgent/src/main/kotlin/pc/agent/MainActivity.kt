@@ -26,6 +26,17 @@ import pc.agent.ui.PhantomAgentApp
 import java.net.Inet4Address
 
 /**
+ * QR 掃碼狀態碼（由 UI 層映射 i18n 字串資源，避免非 UI 層硬編碼自然語言）。
+ */
+sealed interface QrFeedbackState {
+    data object None : QrFeedbackState
+    data object InvalidQr : QrFeedbackState
+    data class VersionMismatch(val foundVersion: Int, val expectedVersion: Int) : QrFeedbackState
+    data object CameraPermissionDenied : QrFeedbackState
+    data object ScannerUnavailable : QrFeedbackState
+}
+
+/**
  * 幻控 Android Agent 主進入點。
  */
 class MainActivity : ComponentActivity() {
@@ -43,20 +54,18 @@ class MainActivity : ComponentActivity() {
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
-    private val deviceIdFlow = MutableStateFlow("載入中…")
+    private val deviceIdFlow = MutableStateFlow("")
     private val wifiStatusFlow = MutableStateFlow(WifiNetworkStatus())
-    private val qrFeedbackFlow = MutableStateFlow<String?>(null)
-    private val cameraPermissionDeniedFlow = MutableStateFlow(false)
+    private val qrFeedbackFlow = MutableStateFlow<QrFeedbackState>(QrFeedbackState.None)
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            cameraPermissionDeniedFlow.value = false
+            qrFeedbackFlow.value = QrFeedbackState.None
             launchQrScanner()
         } else {
-            cameraPermissionDeniedFlow.value = true
-            qrFeedbackFlow.value = "需要相機權限才能掃描配對 QR，請至系統設定開啟相機權限。"
+            qrFeedbackFlow.value = QrFeedbackState.CameraPermissionDenied
         }
     }
 
@@ -64,8 +73,7 @@ class MainActivity : ComponentActivity() {
         val raw = result.contents ?: return@registerForActivityResult
         when (val parsed = PairingQrCodec.parse(raw)) {
             is PairingQrParseResult.Valid -> {
-                qrFeedbackFlow.value = null
-                cameraPermissionDeniedFlow.value = false
+                qrFeedbackFlow.value = QrFeedbackState.None
                 val config = AgentConnectionConfig(
                     host = parsed.data.ip,
                     port = parsed.data.port,
@@ -76,13 +84,20 @@ class MainActivity : ComponentActivity() {
             }
 
             is PairingQrParseResult.VersionMismatch -> {
-                qrFeedbackFlow.value = "配對碼版本不符（偵測到 v${parsed.foundVersion}，本機支援 v${parsed.expectedVersion}），請更新兩端 App。"
+                qrFeedbackFlow.value = QrFeedbackState.VersionMismatch(
+                    foundVersion = parsed.foundVersion,
+                    expectedVersion = parsed.expectedVersion,
+                )
             }
 
             is PairingQrParseResult.Invalid -> {
-                qrFeedbackFlow.value = "這不是幻控的配對 QR"
+                qrFeedbackFlow.value = QrFeedbackState.InvalidQr
             }
         }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AgentLocaleManager.wrapBaseContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,7 +158,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 裝置離線時自動退訂全部 logcat 進程
         lifecycleScope.launch {
             wiring.state.collect { state ->
                 if (state !is ConnectionState.Connected) {
@@ -164,6 +178,8 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             deviceIdFlow.value = identity.getOrCreateDeviceId()
+            val synced = AgentLocaleManager.syncFromSystemIfSupported(this@MainActivity)
+            settingsStore.saveLanguageMode(synced)
         }
 
         setContent {
@@ -171,20 +187,26 @@ class MainActivity : ComponentActivity() {
             val shizukuStatus by shizukuController.status.collectAsState()
             val connectionState by wiring.state.collectAsState()
             val savedConfig by settingsStore.configFlow.collectAsState(initial = AgentConnectionConfig())
+            val languageMode by settingsStore.languageModeFlow.collectAsState(
+                initial = AgentLocaleManager.readMirrorMode(this@MainActivity),
+            )
             val wifiStatus by wifiStatusFlow.collectAsState()
             val discoveryState by discoveryController.state.collectAsState()
             val qrFeedback by qrFeedbackFlow.collectAsState()
-            val cameraPermissionDenied by cameraPermissionDeniedFlow.collectAsState()
 
             PhantomAgentApp(
                 deviceId = deviceId,
                 shizukuStatus = shizukuStatus,
                 connectionState = connectionState,
                 savedConfig = savedConfig,
+                languageMode = languageMode,
                 wifiStatus = wifiStatus,
                 discoveryState = discoveryState,
                 qrFeedback = qrFeedback,
-                cameraPermissionDenied = cameraPermissionDenied,
+                onSelectLanguage = { mode ->
+                    lifecycleScope.launch { settingsStore.saveLanguageMode(mode) }
+                    AgentLocaleManager.applyLanguage(this@MainActivity, mode)
+                },
                 onInstallShizuku = ::openShizukuDownloadPage,
                 onStartOrAuthorizeShizuku = ::handleStartOrAuthorizeShizuku,
                 onSaveAndConnect = ::saveAndConnect,
@@ -236,11 +258,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestCameraAndScanQr() {
-        qrFeedbackFlow.value = null
+        qrFeedbackFlow.value = QrFeedbackState.None
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) {
-            cameraPermissionDeniedFlow.value = false
             launchQrScanner()
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -251,12 +272,12 @@ class MainActivity : ComponentActivity() {
         runCatching {
             val options = ScanOptions()
                 .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt("請將相機對準電腦端顯示的幻控配對 QR")
+                .setPrompt(getString(R.string.qr_prompt))
                 .setBeepEnabled(false)
                 .setOrientationLocked(false)
             qrScanLauncher.launch(options)
         }.onFailure {
-            qrFeedbackFlow.value = "無法開啟掃碼相機，請確認裝置相機可用後再試。"
+            qrFeedbackFlow.value = QrFeedbackState.ScannerUnavailable
         }
     }
 

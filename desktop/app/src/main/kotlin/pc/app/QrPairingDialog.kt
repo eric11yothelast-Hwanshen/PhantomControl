@@ -56,10 +56,7 @@ fun generateQrImageBitmap(content: String, sizePx: Int = 280): ImageBitmap {
 }
 
 /**
- * 桌面端快速配對 QR 對話框：
- * - 多網卡時可切換 IPv4 並即時重繪 QR。
- * - 顯示 Token 機密提醒。
- * - 附帶 Windows 防火牆說明與 netsh 指令一鍵複製（變更埠號時使用）。
+ * 桌面端快速配對 QR 對話框（全字串經由 [DesktopStrings] 解析）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -92,28 +89,28 @@ fun QrPairingDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("手機快速配對 QR") },
+        title = { Text(DesktopStrings.s("qr_dialog_title")) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "QR 內含連線 Token，請勿在他人面前顯示。",
+                    text = DesktopStrings.s("qr_token_warning"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
 
                 if (lanAddresses.isEmpty()) {
                     Text(
-                        text = "找不到可用的區域網路 IPv4，請確認電腦已連上 Wi-Fi 或有線網路。",
+                        text = DesktopStrings.s("qr_no_lan_ip"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
                     if (lanAddresses.size > 1) {
                         Text(
-                            text = "選擇要給手機連線的網卡 IP：",
+                            text = DesktopStrings.s("qr_select_nic"),
                             style = MaterialTheme.typography.labelMedium,
                         )
                         FlowRow(
@@ -142,17 +139,17 @@ fun QrPairingDialog(
                             ) {
                                 Image(
                                     bitmap = qrBitmap,
-                                    contentDescription = "配對 QR 碼",
+                                    contentDescription = DesktopStrings.s("qr_dialog_title"),
                                     modifier = Modifier.size(220.dp),
                                 )
                             }
                         } else {
-                            Text("QR 產生失敗", color = MaterialTheme.colorScheme.error)
+                            Text(DesktopStrings.s("qr_gen_failed"), color = MaterialTheme.colorScheme.error)
                         }
                     }
 
                     Text(
-                        text = "電腦名稱：$serverName  |  位址：$selectedIp:$port",
+                        text = DesktopStrings.s("qr_pc_summary", serverName, selectedIp, port),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -161,11 +158,11 @@ fun QrPairingDialog(
                 HorizontalDivider()
 
                 Text(
-                    text = "Windows 防火牆說明（手機連不上或更改埠號時）",
+                    text = DesktopStrings.s("qr_firewall_title"),
                     style = MaterialTheme.typography.labelMedium,
                 )
                 Text(
-                    text = "若手機顯示「連線逾時，可能被防火牆擋住」，請以系統管理員身分開啟終端機執行下方指令：",
+                    text = DesktopStrings.s("qr_firewall_desc"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -195,14 +192,18 @@ fun QrPairingDialog(
                             }
                         },
                     ) {
-                        Text(if (copiedFeedback) "已複製防火牆指令" else "複製防火牆指令")
+                        Text(
+                            DesktopStrings.s(
+                                if (copiedFeedback) "qr_firewall_copied" else "qr_firewall_copy",
+                            ),
+                        )
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("關閉")
+                Text(DesktopStrings.s("common_close"))
             }
         },
     )

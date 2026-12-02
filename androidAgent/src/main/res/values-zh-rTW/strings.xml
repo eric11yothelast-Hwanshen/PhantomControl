@@ -2,4 +2,102 @@
 <resources>
     <string name="app_name">幻控 Agent</string>
     <string name="accessibility_service_label">幻控音量組合鍵（可選）</string>
+
+    <!-- 雙端共用詞彙（H4 唯一準據） -->
+    <string name="nav_dashboard">儀表板</string>
+    <string name="nav_scenes">場景</string>
+    <string name="nav_processes">處理程序</string>
+    <string name="nav_maintenance">維護</string>
+    <string name="nav_clipboard">剪貼簿</string>
+    <string name="nav_focus">專注</string>
+    <string name="nav_files">檔案</string>
+    <string name="nav_key_mapper">按鍵映射</string>
+    <string name="nav_virtual_display">虛擬副屏</string>
+    <string name="nav_wakelock">喚醒鎖</string>
+    <string name="nav_logcat">Logcat</string>
+    <string name="nav_settings">設定</string>
+    <string name="nav_about">關於</string>
+    <string name="term_agent">代理程式</string>
+    <string name="term_server">伺服器</string>
+    <string name="term_connect">連線</string>
+    <string name="term_disconnect">中斷連線</string>
+    <string name="term_connected">已連線</string>
+    <string name="term_disconnected">未連線</string>
+    <string name="term_language">語言</string>
+
+    <!-- 語言模式 -->
+    <string name="lang_system">跟隨系統</string>
+    <string name="lang_zh_tw">繁體中文</string>
+    <string name="lang_en">English</string>
+
+    <!-- 首頁 -->
+    <string name="home_loading">載入中…</string>
+    <string name="home_device_id">裝置 ID：%1$s</string>
+
+    <!-- Shizuku 卡片 -->
+    <string name="shizuku_title">Shizuku 高權限服務</string>
+    <string name="shizuku_not_installed">狀態：尚未安裝 Shizuku。請先安裝 Shizuku 以啟用系統級控制。</string>
+    <string name="shizuku_install_btn">前往安裝 Shizuku</string>
+    <string name="shizuku_not_running">狀態：Shizuku 尚未啟動或尚未授權。請啟動服務並授予權限。</string>
+    <string name="shizuku_authorize_btn">啟動／授權 Shizuku</string>
+    <string name="shizuku_ready">狀態：已授權並就緒（UID 2000 UserService 可用）</string>
+
+    <!-- 連線狀態卡片 -->
+    <string name="conn_card_title">桌面伺服器連線</string>
+    <string name="conn_status_disconnected">未連線</string>
+    <string name="conn_status_connecting">正在連線至桌面伺服器…</string>
+    <string name="conn_status_authenticating">正在進行 Token 驗證…</string>
+    <string name="conn_status_connected_named">已連線至 %1$s（伺服器 %2$s，心跳 %3$dms）</string>
+    <string name="conn_status_connected">已連線（伺服器 %1$s，心跳 %2$dms）</string>
+    <string name="conn_status_unknown_ver">未知</string>
+    <string name="conn_status_auth_failed">驗證失敗：%1$s</string>
+    <string name="conn_status_reconnecting">重連中（第 %1$d 次，%2$d 秒後重試）</string>
+    <string name="conn_wifi_lost">Wi-Fi 斷線，等網路回來會自動重連</string>
+    <string name="conn_wifi_connected">Wi-Fi 已連線（手機 IP：%1$s）</string>
+    <string name="conn_wifi_ip_pending">取得中</string>
+    <string name="conn_wifi_disconnected">目前未連上 Wi-Fi（請確認手機與電腦在同一個區域網路）</string>
+    <string name="conn_subnet_mismatch">提醒：手機 IP（%1$s）與目標電腦（%2$s）似乎不在同一個 Wi-Fi 網段。</string>
+    <string name="conn_diag_reason">原因：%1$s</string>
+    <string name="conn_diag_fix">怎麼修：%1$s</string>
+
+    <!-- 連線診斷分流 -->
+    <string name="diag_invalid_token_summary">Token 錯誤</string>
+    <string name="diag_invalid_token_fix">請重新掃描電腦上的配對 QR，或確認驗證 Token 沒有少貼字元。</string>
+    <string name="diag_server_not_running_summary">電腦伺服器未啟動（或埠號不對）</string>
+    <string name="diag_server_not_running_fix">請確認電腦上的幻控已開啟並處於啟動狀態，且埠號為 %1$d。</string>
+    <string name="diag_firewall_blocked_summary">連線逾時，埠號可能被防火牆擋住</string>
+    <string name="diag_firewall_blocked_fix">請在電腦端開啟「顯示配對 QR」複製 Windows 防火牆放行指令執行，或重新執行安裝程式。</string>
+    <string name="diag_network_offline_summary">手機目前沒有連上網路</string>
+    <string name="diag_network_offline_fix">請開啟手機 Wi-Fi，並連上與電腦相同的無線網路。</string>
+    <string name="diag_wrong_ip_summary">找不到這台電腦（IP 不對或不在同一個 Wi-Fi）</string>
+    <string name="diag_wrong_ip_fix">請確認手機和電腦連在同一個 Wi-Fi，並核對電腦頂部顯示的本機 IP。</string>
+    <string name="diag_unknown_summary">無法連線至電腦伺服器</string>
+    <string name="diag_unknown_fix">請確認電腦端幻控已啟動、手機與電腦在同一 Wi-Fi，且防火牆已放行埠 %1$d。</string>
+
+    <!-- 連線設定卡片 -->
+    <string name="settings_conn_title">連線設定</string>
+    <string name="btn_scan_qr">掃描 QR 快速配對</string>
+    <string name="btn_discover_pc">自動搜尋電腦</string>
+    <string name="btn_stop_discover">停止搜尋</string>
+    <string name="btn_open_app_settings">前往系統設定開啟相機權限</string>
+    <string name="qr_prompt">請將相機對準電腦端顯示的幻控配對 QR</string>
+    <string name="qr_err_invalid">這不是幻控的配對 QR</string>
+    <string name="qr_err_version_mismatch">配對碼版本不符（偵測到 v%1$d，本機支援 v%2$d），請更新兩端 App。</string>
+    <string name="qr_err_camera_denied">需要相機權限才能掃描配對 QR，請至系統設定開啟相機權限。</string>
+    <string name="qr_err_camera_unavailable">無法開啟掃碼相機，請確認裝置相機可用後再試。</string>
+    <string name="mdns_searching">正在搜尋同一 Wi-Fi 下的電腦…</string>
+    <string name="mdns_found_hint">已找到以下電腦（點選自動填入 IP 與埠號）：</string>
+    <string name="mdns_completed_hint">搜尋完成（點選自動填入，Token 請掃 QR 或手動貼上）：</string>
+    <string name="mdns_timeout">沒找到，請確認電腦伺服器已啟動且在同一 Wi-Fi</string>
+    <string name="label_target_pc">目標電腦：%1$s</string>
+    <string name="btn_clear_name">清除名稱</string>
+    <string name="field_server_host">伺服器位址（LAN / Tailscale IP）</string>
+    <string name="field_server_port">埠號（預設 48071）</string>
+    <string name="field_auth_token">驗證 Token（請貼上桌面端顯示的 Token）</string>
+    <string name="btn_save_and_connect">儲存並連線</string>
+
+    <!-- 按鍵映射卡片 -->
+    <string name="keymapper_card_title">跨端按鍵映射（藍牙鍵／音量鍵）</string>
+    <string name="keymapper_card_desc">藍牙耳機媒體鍵預設免無障礙即可運作。如需「音量上＋音量下」組合鍵，可選擇性開啟極輕量無障礙服務（僅攔截按鍵，不讀取畫面）。</string>
+    <string name="btn_open_accessibility">開啟無障礙設定（可選）</string>
 </resources>
