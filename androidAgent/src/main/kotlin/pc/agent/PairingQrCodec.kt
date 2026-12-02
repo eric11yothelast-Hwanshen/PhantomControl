@@ -41,7 +41,13 @@ object PairingQrCodec {
     private val hex64Pattern = Regex("^[0-9a-fA-F]{64}$")
 
     fun parse(raw: String?): PairingQrParseResult {
-        val trimmed = raw?.trim().orEmpty()
+        val trimmed = raw
+            ?.replace("\uFEFF", "")
+            ?.replace("\u200B", "")
+            ?.replace("\u200C", "")
+            ?.replace("\u200D", "")
+            ?.trim()
+            .orEmpty()
         if (trimmed.isEmpty() || trimmed.length > MAX_PAYLOAD_LENGTH || !trimmed.startsWith("{")) {
             return PairingQrParseResult.Invalid("not_json_object")
         }

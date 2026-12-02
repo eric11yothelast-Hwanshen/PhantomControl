@@ -183,4 +183,43 @@
     <string name="update_open_unknown_sources">Allow Unknown Apps</string>
     <string name="update_manual_download">Open Release Page</string>
     <string name="update_failed">Update check failed: %1$s</string>
+
+    <!-- P5-08: Onboarding, 4-OEM restricted settings, Health Banner, Notification throttling, Settings search -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_prev">Back</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_finish">Start Using</string>
+    <string name="onboarding_step_indicator">Step %1$d / %2$d</string>
+    <string name="onboarding_step1_title">Welcome to PhantomControl</string>
+    <string name="onboarding_step1_body">Control and monitor your Android phone from Windows over your local Wi-Fi.\n\nPermissions overview:\n• Wi-Fi / LAN: connect to your PC\n• Camera: scan desktop pairing QR\n• Shizuku: unlock advanced control &amp; telemetry\n• Foreground service (optional): keep connection alive</string>
+    <string name="onboarding_step2_title">Set Up Shizuku &amp; OEM Settings</string>
+    <string name="onboarding_step2_body">Install and start Shizuku, then grant permission to PhantomControl. On Android 13+, sideloaded apps may need "Allow restricted settings" first. Pick your phone brand below for steps:</string>
+    <string name="onboarding_step3_title">Scan QR to Connect PC</string>
+    <string name="onboarding_step3_body">Open PhantomControl on your Windows PC, click "Show Pairing QR", then tap the button below to scan and connect automatically.</string>
+    <string name="onboarding_step4_title">All Set!</string>
+    <string name="onboarding_step4_body">You can replay this guide anytime in Settings, and check connection health at the top of the Dashboard.</string>
+    <string name="oem_xiaomi_label">Xiaomi / HyperOS</string>
+    <string name="oem_xiaomi_guide">Xiaomi / MIUI / HyperOS: Open App Info → top-right ⋮ → "Allow restricted settings". Wait through the 10-second high-sensitivity warning countdown, check the box, and confirm. Also set Battery saver to "No restrictions".</string>
+    <string name="oem_samsung_label">Samsung One UI</string>
+    <string name="oem_samsung_guide">Samsung One UI 6.1.1+: "Auto Blocker" may block sideloaded permissions. Temporarily disable Settings → Security and privacy → Auto Blocker, then open App Info → ⋮ → "Allow restricted settings". Add PhantomControl to Never sleeping apps.</string>
+    <string name="oem_oppo_label">OPPO / ColorOS</string>
+    <string name="oem_oppo_guide">OPPO / realme / OnePlus (ColorOS / OxygenOS): Open App Info → top-right ⋮ or bottom of page → "Allow restricted settings". Under Battery usage, enable "Allow background activity".</string>
+    <string name="oem_vivo_label">vivo / OriginOS</string>
+    <string name="oem_vivo_guide">vivo / iQOO (OriginOS / FuntouchOS): Open App Info → Permissions / top-right ⋮ → "Allow restricted settings". Under Battery, enable "High background power consumption".</string>
+    <string name="health_banner_disconnected_title">Disconnected from PC</string>
+    <string name="health_banner_disconnected_desc">Connection is paused or Wi-Fi is unavailable. Check Wi-Fi and tap Reconnect.</string>
+    <string name="health_banner_reconnecting_title">Reconnecting to PC (attempt #%1$d)</string>
+    <string name="health_banner_reconnecting_desc">Retrying in %1$d s. Make sure PC server is running on the same Wi-Fi.</string>
+    <string name="health_banner_firewall_title">Connection Blocked or Server Unreachable</string>
+    <string name="health_banner_firewall_desc">Windows Firewall may be blocking TCP 48071, or PC server is not running. Check firewall rule on PC.</string>
+    <string name="health_banner_action_reconnect">Reconnect</string>
+    <string name="notif_conn_channel_name">Connection Alerts</string>
+    <string name="notif_conn_channel_desc">Throttled notifications when PC connection drops</string>
+    <string name="notif_conn_dropped_title">PhantomControl Disconnected</string>
+    <string name="notif_conn_dropped_body">Lost connection to your PC. Open the app to reconnect or check Wi-Fi.</string>
+    <string name="settings_search_placeholder">Search settings…</string>
+    <string name="settings_search_empty">No matching settings found.</string>
+    <string name="pref_replay_onboarding_title">Replay Onboarding Guide</string>
+    <string name="pref_replay_onboarding_desc">View the 4-step setup &amp; OEM guide again</string>
+    <string name="btn_replay_onboarding">Open Guide</string>
 </resources>

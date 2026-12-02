@@ -183,4 +183,43 @@
     <string name="update_open_unknown_sources">前往允許安裝未知應用</string>
     <string name="update_manual_download">前往 Release 頁面手動下載</string>
     <string name="update_failed">更新檢查失敗：%1$s</string>
+
+    <!-- P5-08：新手引導、四廠牌受限設定分流、連線健康橫幅、通知節流、設定搜尋 -->
+    <string name="onboarding_skip">略過</string>
+    <string name="onboarding_prev">上一步</string>
+    <string name="onboarding_next">下一步</string>
+    <string name="onboarding_finish">開始使用</string>
+    <string name="onboarding_step_indicator">第 %1$d / %2$d 步</string>
+    <string name="onboarding_step1_title">歡迎使用幻控 PhantomControl</string>
+    <string name="onboarding_step1_body">透過區網 Wi-Fi，從 Windows 電腦即時控制與監控你的 Android 手機。\n\n權限說明：\n• Wi-Fi／區網：連線至電腦端伺服器\n• 相機：掃描電腦端配對 QR\n• Shizuku：啟用進階控制與硬體遙測\n• 前景服務（選用）：背景維持連線不斷線</string>
+    <string name="onboarding_step2_title">設定 Shizuku 與各廠牌受限設定</string>
+    <string name="onboarding_step2_body">請先安裝並啟動 Shizuku，再授權給幻控。Android 13 以上側載 App 需先允許「受限設定」，請點選你的手機品牌查看步驟：</string>
+    <string name="onboarding_step3_title">掃描 QR 快速連線電腦</string>
+    <string name="onboarding_step3_body">在 Windows 電腦開啟幻控並點選「顯示配對 QR」，再點下方按鈕掃碼即可自動填入位址與 Token 並連線。</string>
+    <string name="onboarding_step4_title">準備就緒！</string>
+    <string name="onboarding_step4_body">之後隨時可在「設定」重看本新手引導；若連線異常，儀表板頂部會顯示健康橫幅與排解建議。</string>
+    <string name="oem_xiaomi_label">小米 / HyperOS</string>
+    <string name="oem_xiaomi_guide">小米／MIUI／HyperOS：開啟應用程式資訊 → 右上角 ⋮ →「允許受限設定」。出現 10 秒高敏感警告倒數時請等待倒數結束並勾選確認；省電策略請改為「無限制」。</string>
+    <string name="oem_samsung_label">Samsung One UI</string>
+    <string name="oem_samsung_guide">Samsung One UI 6.1.1 以上：預設啟用「自動封鎖程式 (Auto Blocker)」會攔截側載權限。請先至 設定 → 安全性與隱私權 → 自動封鎖程式 暫時關閉，再到應用程式資訊 → ⋮ →「允許受限設定」；電池請加入「永不休眠的應用程式」。</string>
+    <string name="oem_oppo_label">OPPO / ColorOS</string>
+    <string name="oem_oppo_guide">OPPO／realme／OnePlus（ColorOS／OxygenOS）：開啟應用程式資訊 → 右上角 ⋮ 或頁面最底部 →「允許受限設定」；電池用量請開啟「允許背景運作」。</string>
+    <string name="oem_vivo_label">vivo / OriginOS</string>
+    <string name="oem_vivo_guide">vivo／iQOO（OriginOS／FuntouchOS）：開啟應用程式資訊 → 權限或右上角 ⋮ →「允許受限設定」；電池請開啟「允許背景高耗電」。</string>
+    <string name="health_banner_disconnected_title">尚未連線至電腦</string>
+    <string name="health_banner_disconnected_desc">目前處於斷線狀態或 Wi-Fi 未連線，請確認區網後點選重新連線。</string>
+    <string name="health_banner_reconnecting_title">正在重連電腦（第 %1$d 次）</string>
+    <string name="health_banner_reconnecting_desc">將於 %1$d 秒後重試，請確認電腦伺服器已啟動且在同一 Wi-Fi。</string>
+    <string name="health_banner_firewall_title">連線疑似被防火牆攔截或伺服器未啟動</string>
+    <string name="health_banner_firewall_desc">請確認 Windows 防火牆已放行 TCP 48071 埠，並確認電腦端幻控已啟動伺服器。</string>
+    <string name="health_banner_action_reconnect">重新連線</string>
+    <string name="notif_conn_channel_name">連線狀態通知</string>
+    <string name="notif_conn_channel_desc">與電腦斷線時發送節流提醒（避免重複轟炸）</string>
+    <string name="notif_conn_dropped_title">幻控已與電腦斷線</string>
+    <string name="notif_conn_dropped_body">與電腦伺服器的連線已中斷，請開啟 App 檢查 Wi-Fi 或重新連線。</string>
+    <string name="settings_search_placeholder">搜尋設定項目…</string>
+    <string name="settings_search_empty">找不到符合的設定項目。</string>
+    <string name="pref_replay_onboarding_title">重看新手引導</string>
+    <string name="pref_replay_onboarding_desc">再次檢視 4 步驟快速設定與各廠牌受限設定說明</string>
+    <string name="btn_replay_onboarding">開啟引導</string>
 </resources>

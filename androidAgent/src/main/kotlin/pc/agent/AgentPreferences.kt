@@ -35,6 +35,7 @@ data class AgentPreferences(
     val hapticFeedbackEnabled: Boolean = true,
     val autoCheckUpdate: Boolean = true,
     val updateChannel: String = DEFAULT_UPDATE_CHANNEL,
+    val onboardingCompleted: Boolean = false,
 ) {
     fun normalized(): AgentPreferences = copy(
         telemetryIntervalSec = if (telemetryIntervalSec in ALLOWED_TELEMETRY_SEC) telemetryIntervalSec else DEFAULT_TELEMETRY_INTERVAL_SEC,
@@ -85,6 +86,7 @@ class AgentPreferencesStore(
             hapticFeedbackEnabled = prefs[KEY_HAPTIC_FEEDBACK] ?: true,
             autoCheckUpdate = prefs[KEY_AUTO_CHECK_UPDATE] ?: true,
             updateChannel = prefs[KEY_UPDATE_CHANNEL] ?: AgentPreferences.DEFAULT_UPDATE_CHANNEL,
+            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
         ).normalized()
     }
 
@@ -108,6 +110,7 @@ class AgentPreferencesStore(
             prefs[KEY_HAPTIC_FEEDBACK] = clean.hapticFeedbackEnabled
             prefs[KEY_AUTO_CHECK_UPDATE] = clean.autoCheckUpdate
             prefs[KEY_UPDATE_CHANNEL] = clean.updateChannel
+            prefs[KEY_ONBOARDING_COMPLETED] = clean.onboardingCompleted
         }
     }
 
@@ -132,6 +135,7 @@ class AgentPreferencesStore(
         val KEY_HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val KEY_AUTO_CHECK_UPDATE = booleanPreferencesKey("auto_check_update")
         val KEY_UPDATE_CHANNEL = stringPreferencesKey("update_channel")
+        val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
 
         fun fromContext(context: Context): AgentPreferencesStore =
             AgentPreferencesStore(context.applicationContext.agentPrefsDataStore)

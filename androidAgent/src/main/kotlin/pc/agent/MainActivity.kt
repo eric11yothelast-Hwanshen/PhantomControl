@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private val wifiStatusFlow = MutableStateFlow(WifiNetworkStatus())
     private val qrFeedbackFlow = MutableStateFlow<QrFeedbackState>(QrFeedbackState.None)
     private val currentPrefsFlow = MutableStateFlow(AgentPreferences())
+    private val notificationThrottler = ConnectionNotificationThrottler()
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -178,6 +179,9 @@ class MainActivity : ComponentActivity() {
                     logcatManager.unsubscribeAll()
                 }
                 syncForegroundService(currentPrefsFlow.value.keepAliveForegroundService, state)
+                if (currentPrefsFlow.value.connectionNotificationEnabled && notificationThrottler.onStateChanged(state)) {
+                    postThrottledDisconnectNotification()
+                }
             }
         }
 
@@ -396,6 +400,37 @@ class MainActivity : ComponentActivity() {
     private fun openBatterySettings() {
         val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         runCatching { startActivity(intent) }.onFailure { openAppSettings() }
+    }
+
+    private fun postThrottledDisconnectNotification() {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+            val channel = android.app.NotificationChannel(
+                ConnectionNotificationThrottler.CHANNEL_ID,
+                getString(R.string.notif_conn_channel_name),
+                android.app.NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = getString(R.string.notif_conn_channel_desc)
+            }
+            nm.createNotificationChannel(channel)
+            val launchIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = android.app.PendingIntent.getActivity(
+                this,
+                1,
+                launchIntent,
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val notification = android.app.Notification.Builder(this, ConnectionNotificationThrottler.CHANNEL_ID)
+                .setContentTitle(getString(R.string.notif_conn_dropped_title))
+                .setContentText(getString(R.string.notif_conn_dropped_body))
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            nm.notify(ConnectionNotificationThrottler.NOTIFICATION_ID, notification)
+        }
     }
 
     private fun handleStartOrAuthorizeShizuku() {
