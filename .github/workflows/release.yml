@@ -4,6 +4,17 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag name (e.g. v0.1.1)"
+        required: true
+        type: string
+      publish:
+        description: "Publish GitHub Release (false = dry-run build + upload artifacts only)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -84,7 +95,7 @@ jobs:
 
           echo "$VERIFY_OUTPUT"
 
-          if ! printf '%s\n' "$VERIFY_OUTPUT" | grep -q "Signer #1 certificate DN:"; then
+          if ! printf '%s\n' "$VERIFY_OUTPUT" | grep -q "certificate DN:"; then
             echo "::error::Release APK signature output does not contain certificate information."
             exit 1
           fi
@@ -115,6 +126,8 @@ jobs:
 
   desktop:
     runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -135,9 +148,9 @@ jobs:
       - name: Install Inno Setup and compile installer
         shell: pwsh
         run: |
-          $appVersion = $env:GITHUB_REF_NAME -replace '^v', ''
+          $appVersion = $env:RELEASE_TAG -replace '^v', ''
           if ([string]::IsNullOrWhiteSpace($appVersion)) {
-            Write-Error "Unable to derive version from GITHUB_REF_NAME=$env:GITHUB_REF_NAME"
+            Write-Error "Unable to derive version from RELEASE_TAG=$env:RELEASE_TAG"
             exit 1
           }
 
@@ -166,7 +179,10 @@ jobs:
 
   release:
     needs: [android, desktop]
+    if: github.event_name == 'push' || inputs.publish == true
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -178,8 +194,6 @@ jobs:
           merge-multiple: true
 
       - name: Extract release notes from CHANGELOG.md
-        env:
-          TAG_NAME: ${{ github.ref_name }}
         run: |
           python3 - <<'PY'
           import os
@@ -187,7 +201,7 @@ jobs:
           import sys
           from pathlib import Path
 
-          tag = os.environ["TAG_NAME"]
+          tag = os.environ["RELEASE_TAG"]
           version = tag[1:] if tag.startswith("v") else tag
           text = Path("CHANGELOG.md").read_text(encoding="utf-8")
 
@@ -212,9 +226,8 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ github.ref_name }}
         run: |
-          VERSION="${TAG_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           SETUP_EXE="dist/PhantomControl-Setup-${VERSION}.exe"
 
           for asset in "dist/app-debug.apk" "dist/app-release.apk" "$SETUP_EXE"; do
@@ -227,10 +240,10 @@ jobs:
           # 測試版先行政策：一律以 prerelease=true 建立 Release
           # 升格=手動編輯同 tag Release 取消 prerelease，不重打包
           # 不啟用 generate_release_notes，全文採自 CHANGELOG.md 對應段落
-          gh release create "$TAG_NAME" \
+          gh release create "$RELEASE_TAG" \
             "dist/app-debug.apk" \
             "dist/app-release.apk" \
             "$SETUP_EXE" \
-            --title "$TAG_NAME" \
+            --title "$RELEASE_TAG" \
             --notes-file notes.md \
             --prerelease

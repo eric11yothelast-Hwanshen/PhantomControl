@@ -26,8 +26,8 @@ compose.desktop {
         nativeDistributions {
             packageName = "PhantomControl"
             // 與 tag 版號、CHANGELOG 段落同步
-            packageVersion = "0.1.0"
-            description = "幻控 PhantomControl — 跨裝置 Android + Windows 系統級控制與硬體遙測中樞"
+            packageVersion = "0.1.1"
+            description = "PhantomControl - cross-device Android and Windows control and telemetry hub"
             vendor = "PhantomControl"
 
             windows {
