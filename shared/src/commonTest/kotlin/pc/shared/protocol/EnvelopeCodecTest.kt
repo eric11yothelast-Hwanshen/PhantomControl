@@ -264,8 +264,9 @@ class EnvelopeCodecTest {
 
     @Test
     fun messageTypesMappingCoversAllSubtypes() {
-        assertEquals(13, MessageTypes.TYPE_TO_CLASS.size)
+        assertEquals(14, MessageTypes.TYPE_TO_CLASS.size)
         assertEquals(MessageTypes.TYPE_TO_CLASS.size, MessageTypes.CLASS_TO_TYPE.size)
+        assertTrue(MessageTypes.TYPE_TO_CLASS.containsKey(MessageTypes.EVENT_KEY_PRESSED))
         assertTrue(MessageTypes.TYPE_TO_CLASS.containsKey(MessageTypes.ERROR))
     }
 }

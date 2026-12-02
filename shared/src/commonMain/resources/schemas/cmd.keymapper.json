@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.keymapper.json",
+  "title": "keymapper.bind / input.key / event.keyPressed schemas",
+  "type": "object",
+  "properties": {
+    "keymapper.bind.args": {
+      "type": "object",
+      "required": ["keyCombo", "action"],
+      "properties": {
+        "keyCombo": { "type": "string" },
+        "action": { "type": "string" }
+      }
+    },
+    "keymapper.bind.data": {
+      "type": "object",
+      "required": ["bindingId"],
+      "properties": {
+        "bindingId": { "type": "string" }
+      }
+    },
+    "input.key.args": {
+      "type": "object",
+      "required": ["keyCode"],
+      "properties": {
+        "keyCode": {
+          "type": "string",
+          "enum": [
+            "KEYCODE_VOLUME_UP",
+            "KEYCODE_VOLUME_DOWN",
+            "KEYCODE_VOLUME_MUTE",
+            "KEYCODE_BACK",
+            "KEYCODE_HOME",
+            "KEYCODE_MEDIA_PLAY_PAUSE",
+            "KEYCODE_MEDIA_NEXT",
+            "KEYCODE_MEDIA_PREVIOUS",
+            "KEYCODE_MEDIA_PLAY",
+            "KEYCODE_MEDIA_PAUSE",
+            "KEYCODE_MEDIA_STOP"
+          ]
+        },
+        "longPress": { "type": "boolean", "default": false }
+      }
+    },
+    "event.keyPressed.payload": {
+      "type": "object",
+      "required": ["keyCode", "deviceTs"],
+      "properties": {
+        "keyCode": { "type": "string" },
+        "comboId": { "type": "string" },
+        "deviceTs": { "type": "integer" }
+      }
+    }
+  }
+}

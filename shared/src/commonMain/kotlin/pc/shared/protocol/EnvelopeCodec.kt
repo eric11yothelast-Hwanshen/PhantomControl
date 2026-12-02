@@ -127,6 +127,14 @@ object EnvelopeCodec {
                 ),
             ).jsonObject
 
+            is EventKeyPressed -> json.encodeToJsonElement(
+                EventKeyPressedPayload(
+                    keyCode = msg.keyCode,
+                    comboId = msg.comboId,
+                    deviceTs = msg.deviceTs,
+                ),
+            ).jsonObject
+
             is PcError -> json.encodeToJsonElement(
                 PcErrorPayload(
                     code = msg.code,
@@ -353,6 +361,22 @@ object EnvelopeCodec {
                     )
                 }
 
+                MessageTypes.EVENT_KEY_PRESSED -> {
+                    val p = json.decodeFromJsonElement<EventKeyPressedPayload>(envelope.payload)
+                    val deviceId = envelope.deviceId
+                        ?: throw ProtocolViolationException("event.keyPressed 缺少必要欄位 deviceId")
+                    EventKeyPressed(
+                        msgId = envelope.msgId,
+                        deviceId = deviceId,
+                        ts = envelope.ts,
+                        keyCode = p.keyCode,
+                        comboId = p.comboId,
+                        deviceTs = p.deviceTs,
+                        replyTo = envelope.replyTo,
+                        v = envelope.v,
+                    )
+                }
+
                 MessageTypes.ERROR -> {
                     val p = json.decodeFromJsonElement<PcErrorPayload>(envelope.payload)
                     PcError(
@@ -463,6 +487,13 @@ private data class EventKeyEventPayload(
     val source: String,
     val combo: String,
     @SerialName("ts") val ts: Long,
+)
+
+@Serializable
+private data class EventKeyPressedPayload(
+    val keyCode: String,
+    val comboId: String? = null,
+    val deviceTs: Long,
 )
 
 @Serializable

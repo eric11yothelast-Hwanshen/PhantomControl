@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var wiring: PcWiring
     private lateinit var telemetrySender: TelemetrySender
     private lateinit var logcatManager: LogcatSessionManager
+    private lateinit var mediaKeyBridge: MediaKeySessionBridge
 
     private val deviceIdFlow = MutableStateFlow("載入中…")
 
@@ -54,6 +55,30 @@ class MainActivity : ComponentActivity() {
                         deviceId = deviceIdFlow.value,
                         ts = System.currentTimeMillis(),
                         text = text,
+                        deviceTs = deviceTs,
+                    ),
+                )
+            }
+        }
+
+        mediaKeyBridge = MediaKeySessionBridge(
+            context = this,
+            deviceIdProvider = { deviceIdFlow.value },
+            onKeyPressed = { evt ->
+                lifecycleScope.launch { wiring.sendMessage(evt) }
+            },
+        )
+        mediaKeyBridge.start()
+
+        VolumeComboAccessibilityService.onVolumeComboListener = { deviceTs ->
+            lifecycleScope.launch {
+                wiring.sendMessage(
+                    pc.shared.protocol.EventKeyPressed(
+                        msgId = java.util.UUID.randomUUID().toString(),
+                        deviceId = deviceIdFlow.value,
+                        ts = System.currentTimeMillis(),
+                        keyCode = "VOLUME_COMBO",
+                        comboId = "VOLUME_UP_DOWN",
                         deviceTs = deviceTs,
                     ),
                 )
@@ -113,6 +138,7 @@ class MainActivity : ComponentActivity() {
                     logcatManager.unsubscribeAll()
                     wiring.stop()
                 },
+                onOpenAccessibilitySettings = ::openAccessibilitySettings,
             )
         }
     }
@@ -123,6 +149,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        VolumeComboAccessibilityService.onVolumeComboListener = null
+        mediaKeyBridge.stop()
         logcatManager.unsubscribeAll()
         telemetrySender.stop()
         wiring.stop()
@@ -133,6 +161,11 @@ class MainActivity : ComponentActivity() {
 
     private fun openShizukuDownloadPage() {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/"))
+        runCatching { startActivity(intent) }
+    }
+
+    private fun openAccessibilitySettings() {
+        val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
         runCatching { startActivity(intent) }
     }
 

@@ -42,6 +42,7 @@ import pc.core.DeviceManager
 import pc.core.FileDownloadAssembler
 import pc.core.FileTransferService
 import pc.core.FocusSession
+import pc.core.KeyMapperService
 import pc.core.LogcatBuffer
 import pc.core.LogcatService
 import pc.core.PcServer
@@ -62,12 +63,13 @@ private enum class AppPage(val label: String) {
     CLIPBOARD("剪貼簿"),
     FOCUS("專注"),
     FILES("檔案"),
+    KEYMAPPER("按鍵"),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 頂部伺服器狀態列（監聽位址、Token 檢視、啟動／停止）
- * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿 / 專注 / 檔案）
+ * - 左側導覽列（儀表板 / 場景 / 行程 / 維護 / Logcat / 剪貼簿 / 專注 / 檔案 / 按鍵）
  * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
  */
 fun main() = application {
@@ -81,6 +83,13 @@ fun main() = application {
     val logcatBuffer = remember { LogcatBuffer() }
     val fileDownloadAssembler = remember { FileDownloadAssembler() }
     val fileTransferService = remember { FileTransferService(deviceManager, commandRouter, fileDownloadAssembler) }
+    val windowsHotkeyManager = remember { WindowsHotkeyManager() }
+    val keyMapperService = remember {
+        KeyMapperService(
+            commandRouter = commandRouter,
+            sendPcMediaKey = { action -> windowsHotkeyManager.sendMediaKey(action) },
+        )
+    }
     val clipboardMonitor = remember { DesktopClipboardMonitor() }
     val sceneGateway = remember { RouterSceneCommandGateway(deviceManager, commandRouter) }
     val clipboardSyncService = remember {
@@ -98,6 +107,7 @@ fun main() = application {
             logcatBuffer = logcatBuffer,
             config = config,
             onClipboardChanged = { evt -> clipboardSyncService.onDeviceClipboardChanged(evt) },
+            onKeyPressed = { evt -> keyMapperService.onDeviceKeyPressed(evt) },
             onAgentChunk = { chunk -> fileDownloadAssembler.onChunk(chunk) },
             onAgentChunkEnd = { end -> fileDownloadAssembler.onChunkEnd(end) },
         )
@@ -272,6 +282,11 @@ fun main() = application {
                                 AppPage.FILES -> FileExplorerPanel(
                                     devices = devices,
                                     fileService = fileTransferService,
+                                )
+
+                                AppPage.KEYMAPPER -> KeyMapperPanel(
+                                    devices = devices,
+                                    keyMapperService = keyMapperService,
                                 )
                             }
                         }
