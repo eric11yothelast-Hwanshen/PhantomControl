@@ -168,4 +168,19 @@
     <string name="pref_reset_defaults_title">還原預設值</string>
     <string name="pref_reset_defaults_desc">將所有設定恢復為出廠預設值</string>
     <string name="btn_reset_defaults">還原預設值</string>
+
+    <!-- 關於頁與程式內更新（P5-07） -->
+    <string name="about_version">目前版本：%1$s</string>
+    <string name="about_github_btn">前往 GitHub 專案頁</string>
+    <string name="update_check_btn">檢查更新</string>
+    <string name="update_checking">正在檢查更新…</string>
+    <string name="update_up_to_date">目前已是最新版本。</string>
+    <string name="update_available">發現新版本：%1$s</string>
+    <string name="update_download_install">下載並安裝</string>
+    <string name="update_downloading">正在下載更新：%1$d%%</string>
+    <string name="update_checksum_failed">SHA-256 校驗不符，已基於安全原則拒絕安裝。</string>
+    <string name="update_unknown_sources_hint">Android 需要開啟「安裝未知應用程式」權限才能安裝更新檔。請先點下方按鈕允許本來源，再回到此處安裝。</string>
+    <string name="update_open_unknown_sources">前往允許安裝未知應用</string>
+    <string name="update_manual_download">前往 Release 頁面手動下載</string>
+    <string name="update_failed">更新檢查失敗：%1$s</string>
 </resources>

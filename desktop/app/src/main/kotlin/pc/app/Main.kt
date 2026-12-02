@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
@@ -104,6 +105,7 @@ private enum class AppPage(
     VDISPLAY("nav_virtual_display", "subtitle_virtual_display", Icons.Rounded.Cast),
     WAKELOCK("nav_wakelock", "subtitle_wakelock", Icons.Rounded.BatteryAlert),
     SETTINGS("nav_settings", "subtitle_settings", Icons.Rounded.Settings),
+    ABOUT("nav_about", "subtitle_about", Icons.Rounded.Info),
 }
 
 /**
@@ -492,6 +494,17 @@ fun main() = application {
                                                 },
                                                 onResetDefaults = {
                                                     applyDesktopSettings(desktopSettingsStore.resetToDefaults())
+                                                },
+                                            )
+
+                                            AppPage.ABOUT -> AboutPanel(
+                                                updateChannel = desktopSettings.updateChannel,
+                                                onExitForInstaller = {
+                                                    focusSession.stopTicker()
+                                                    clipboardMonitor.stop()
+                                                    processWatcher.stop()
+                                                    server.stop()
+                                                    exitApplication()
                                                 },
                                             )
                                         }

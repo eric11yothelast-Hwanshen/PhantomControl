@@ -204,6 +204,22 @@ object DesktopStrings {
         "dset_reset_defaults" to "Reset All Settings",
         "dset_reset_defaults_desc" to "Restore desktop settings to factory defaults",
         "dset_search_placeholder" to "Search settings…",
+
+        // About & Updater (P5-07)
+        "about_desc" to "Cross-device Android & Windows control and telemetry hub.",
+        "about_version" to "Desktop Version: %s",
+        "about_license" to "License: GNU GPL-3.0",
+        "about_github_btn" to "Open GitHub Repository",
+        "update_check_btn" to "Check for Updates",
+        "update_checking" to "Checking for updates…",
+        "update_up_to_date" to "You are already on the latest version.",
+        "update_available" to "New version available: %s (SHA-256 verified)",
+        "update_manual_available" to "New version %s found without .sha256 asset — open Release page to download manually.",
+        "update_download_install" to "Download, Verify & Install",
+        "update_downloading" to "Downloading & verifying: %d%%",
+        "update_checksum_failed" to "SHA-256 checksum mismatch! Installation aborted (fail-closed).",
+        "update_manual_download" to "Open Release Page",
+        "update_failed" to "Update failed: %s",
     )
 
     val zhTwMap: Map<String, String> = mapOf(
@@ -341,5 +357,21 @@ object DesktopStrings {
         "dset_reset_defaults" to "還原預設設定",
         "dset_reset_defaults_desc" to "將桌面端設定全部恢復為出廠預設值",
         "dset_search_placeholder" to "搜尋設定項目…",
+
+        // 關於與更新器（P5-07）
+        "about_desc" to "跨裝置 Android 與 Windows 控制與即時遙測中樞。",
+        "about_version" to "桌面安裝包版本：%s",
+        "about_license" to "授權條款：GNU GPL-3.0",
+        "about_github_btn" to "前往 GitHub 專案頁",
+        "update_check_btn" to "檢查更新",
+        "update_checking" to "正在檢查更新…",
+        "update_up_to_date" to "目前已是最新版本。",
+        "update_available" to "發現新版本：%s（具 SHA-256 校驗檔）",
+        "update_manual_available" to "發現新版本 %s，但缺少 .sha256 校驗檔，請前往 Release 頁面手動下載。",
+        "update_download_install" to "下載、校驗並安裝",
+        "update_downloading" to "正在下載並校驗：%d%%",
+        "update_checksum_failed" to "SHA-256 校驗不符！已基於 fail-closed 安全原則拒絕安裝。",
+        "update_manual_download" to "前往 Release 頁面手動下載",
+        "update_failed" to "更新失敗：%s",
     )
 }
