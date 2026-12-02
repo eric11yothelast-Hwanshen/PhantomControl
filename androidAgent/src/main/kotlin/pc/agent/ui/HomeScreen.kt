@@ -1,35 +1,60 @@
 package pc.agent.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -69,8 +94,20 @@ object DiagnosisStringMapper {
     }
 }
 
+private enum class AgentTab(
+    @StringRes val labelRes: Int,
+    val icon: ImageVector,
+) {
+    DASHBOARD(R.string.nav_dashboard, Icons.Rounded.Dashboard),
+    SETTINGS(R.string.nav_settings, Icons.Rounded.Settings),
+    ABOUT(R.string.nav_about, Icons.Rounded.Info),
+}
+
 /**
- * 幻控 Android Agent 主畫面（全面走 i18n 字串資源層）。
+ * 幻控 Android Agent 主框架：
+ * - 支援 edge-to-edge（`WindowInsets.safeDrawing` 避開瀏海與狀態列，直立/橫向皆安全）
+ * - 三頁籤底部導覽：儀表板 / 設定 / 關於
+ * - 統一視覺與動畫規範（[PhantomDesignTokens]）
  */
 @Composable
 fun PhantomAgentApp(
@@ -93,31 +130,87 @@ fun PhantomAgentApp(
     onStopDiscovery: () -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit = {},
 ) {
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Surface(
+    val context = LocalContext.current
+    val systemReduceMotion = remember(context) { PhantomDesignTokens.isSystemReduceMotion(context) }
+    var themeMode by rememberSaveable { mutableStateOf(AgentThemeMode.DARK) }
+    var dynamicColor by rememberSaveable { mutableStateOf(true) }
+    var userReduceMotion by rememberSaveable { mutableStateOf(false) }
+    val reduceMotion = systemReduceMotion || userReduceMotion
+    var selectedTab by rememberSaveable { mutableStateOf(AgentTab.DASHBOARD) }
+
+    PhantomAgentTheme(
+        themeMode = themeMode,
+        dynamicColor = dynamicColor,
+    ) {
+        Scaffold(
             modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
-        ) {
-            HomeScreen(
-                deviceId = deviceId,
-                shizukuStatus = shizukuStatus,
-                connectionState = connectionState,
-                savedConfig = savedConfig,
-                languageMode = languageMode,
-                wifiStatus = wifiStatus,
-                discoveryState = discoveryState,
-                qrFeedback = qrFeedback,
-                onSelectLanguage = onSelectLanguage,
-                onInstallShizuku = onInstallShizuku,
-                onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
-                onSaveAndConnect = onSaveAndConnect,
-                onDisconnect = onDisconnect,
-                onScanQr = onScanQr,
-                onOpenAppSettings = onOpenAppSettings,
-                onStartDiscovery = onStartDiscovery,
-                onStopDiscovery = onStopDiscovery,
-                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-            )
+            contentWindowInsets = WindowInsets.safeDrawing,
+            bottomBar = {
+                NavigationBar {
+                    AgentTab.entries.forEach { tab ->
+                        val label = stringResource(tab.labelRes)
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = label) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            fadeIn(PhantomDesignTokens.pageSpring()) togetherWith fadeOut(PhantomDesignTokens.pageSpring())
+                        }
+                    },
+                    label = "agent_tab_transition",
+                ) { tab ->
+                    when (tab) {
+                        AgentTab.DASHBOARD -> HomeScreen(
+                            deviceId = deviceId,
+                            shizukuStatus = shizukuStatus,
+                            connectionState = connectionState,
+                            savedConfig = savedConfig,
+                            wifiStatus = wifiStatus,
+                            discoveryState = discoveryState,
+                            qrFeedback = qrFeedback,
+                            reduceMotion = reduceMotion,
+                            onInstallShizuku = onInstallShizuku,
+                            onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
+                            onSaveAndConnect = onSaveAndConnect,
+                            onDisconnect = onDisconnect,
+                            onScanQr = onScanQr,
+                            onOpenAppSettings = onOpenAppSettings,
+                            onStartDiscovery = onStartDiscovery,
+                            onStopDiscovery = onStopDiscovery,
+                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                        )
+
+                        AgentTab.SETTINGS -> QuickAppearanceSettingsScreen(
+                            languageMode = languageMode,
+                            themeMode = themeMode,
+                            dynamicColor = dynamicColor,
+                            reduceMotion = userReduceMotion,
+                            onSelectLanguage = onSelectLanguage,
+                            onSelectTheme = { themeMode = it },
+                            onToggleDynamicColor = { dynamicColor = it },
+                            onToggleReduceMotion = { userReduceMotion = it },
+                        )
+
+                        AgentTab.ABOUT -> AgentAboutPreviewScreen()
+                    }
+                }
+            }
         }
     }
 }
@@ -128,11 +221,10 @@ fun HomeScreen(
     shizukuStatus: ShizukuStatus,
     connectionState: ConnectionState,
     savedConfig: AgentConnectionConfig,
-    languageMode: AppLanguageMode = AppLanguageMode.SYSTEM,
     wifiStatus: WifiNetworkStatus = WifiNetworkStatus(),
     discoveryState: DiscoveryState = DiscoveryState.Idle,
     qrFeedback: QrFeedbackState = QrFeedbackState.None,
-    onSelectLanguage: (AppLanguageMode) -> Unit = {},
+    reduceMotion: Boolean = false,
     onInstallShizuku: () -> Unit,
     onStartOrAuthorizeShizuku: () -> Unit,
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
@@ -149,11 +241,11 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(PhantomDesignTokens.SECTION_SPACING_DP.dp),
     ) {
         Text(
-            text = stringResource(R.string.app_name),
+            text = stringResource(R.string.nav_dashboard),
             style = MaterialTheme.typography.headlineSmall,
         )
         Text(
@@ -162,26 +254,9 @@ fun HomeScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = languageMode == AppLanguageMode.SYSTEM,
-                onClick = { onSelectLanguage(AppLanguageMode.SYSTEM) },
-                label = { Text(stringResource(R.string.lang_system)) },
-            )
-            FilterChip(
-                selected = languageMode == AppLanguageMode.ZH_TW,
-                onClick = { onSelectLanguage(AppLanguageMode.ZH_TW) },
-                label = { Text(stringResource(R.string.lang_zh_tw)) },
-            )
-            FilterChip(
-                selected = languageMode == AppLanguageMode.EN,
-                onClick = { onSelectLanguage(AppLanguageMode.EN) },
-                label = { Text(stringResource(R.string.lang_en)) },
-            )
-        }
-
         ShizukuStatusCard(
             status = shizukuStatus,
+            reduceMotion = reduceMotion,
             onInstallShizuku = onInstallShizuku,
             onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
         )
@@ -192,6 +267,7 @@ fun HomeScreen(
             targetHost = savedConfig.host,
             targetPort = savedConfig.port,
             wifiStatus = wifiStatus,
+            reduceMotion = reduceMotion,
             onDisconnect = onDisconnect,
         )
 
@@ -199,6 +275,7 @@ fun HomeScreen(
             initialConfig = savedConfig,
             discoveryState = discoveryState,
             qrFeedback = qrFeedback,
+            reduceMotion = reduceMotion,
             onScanQr = onScanQr,
             onOpenAppSettings = onOpenAppSettings,
             onStartDiscovery = onStartDiscovery,
@@ -206,7 +283,12 @@ fun HomeScreen(
             onSaveAndConnect = onSaveAndConnect,
         )
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .phantomPressScale(!reduceMotion),
+            shape = PhantomDesignTokens.CardShape,
+        ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -219,7 +301,10 @@ fun HomeScreen(
                     text = stringResource(R.string.keymapper_card_desc),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedButton(onClick = onOpenAccessibilitySettings) {
+                OutlinedButton(
+                    onClick = onOpenAccessibilitySettings,
+                    shape = PhantomDesignTokens.ButtonShape,
+                ) {
                     Text(stringResource(R.string.btn_open_accessibility))
                 }
             }
@@ -230,32 +315,62 @@ fun HomeScreen(
 @Composable
 private fun ShizukuStatusCard(
     status: ShizukuStatus,
+    reduceMotion: Boolean,
     onInstallShizuku: () -> Unit,
     onStartOrAuthorizeShizuku: () -> Unit,
 ) {
+    var guideExpanded by rememberSaveable { mutableStateOf(false) }
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .phantomPressScale(!reduceMotion),
+        shape = PhantomDesignTokens.CardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .padding(16.dp)
+                .then(
+                    if (reduceMotion) Modifier else Modifier.animateContentSize(PhantomDesignTokens.pageSpring()),
+                ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(R.string.shizuku_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.shizuku_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                TextButton(onClick = { guideExpanded = !guideExpanded }) {
+                    Text(
+                        stringResource(
+                            if (guideExpanded) R.string.btn_hide_guide else R.string.btn_view_guide,
+                        ),
+                    )
+                }
+            }
+
             when (status) {
                 ShizukuStatus.NOT_INSTALLED -> {
                     Text(text = stringResource(R.string.shizuku_not_installed))
-                    Button(onClick = onInstallShizuku) {
+                    Button(
+                        onClick = onInstallShizuku,
+                        shape = PhantomDesignTokens.ButtonShape,
+                    ) {
                         Text(text = stringResource(R.string.shizuku_install_btn))
                     }
                 }
 
                 ShizukuStatus.NOT_RUNNING -> {
                     Text(text = stringResource(R.string.shizuku_not_running))
-                    Button(onClick = onStartOrAuthorizeShizuku) {
+                    Button(
+                        onClick = onStartOrAuthorizeShizuku,
+                        shape = PhantomDesignTokens.ButtonShape,
+                    ) {
                         Text(text = stringResource(R.string.shizuku_authorize_btn))
                     }
                 }
@@ -266,6 +381,18 @@ private fun ShizukuStatusCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+            }
+
+            AnimatedVisibility(
+                visible = guideExpanded,
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + slideInVertically(),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(),
+            ) {
+                Text(
+                    text = stringResource(R.string.shizuku_guide_detail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -278,6 +405,7 @@ private fun ConnectionStatusCard(
     targetHost: String,
     targetPort: Int,
     wifiStatus: WifiNetworkStatus,
+    reduceMotion: Boolean,
     onDisconnect: () -> Unit,
 ) {
     val unknownVer = stringResource(R.string.conn_status_unknown_ver)
@@ -317,7 +445,10 @@ private fun ConnectionStatusCard(
     val sameSubnet = ConnectionDiagnostics.isSameLanSubnet(wifiStatus.localIpv4, targetHost)
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .phantomPressScale(!reduceMotion),
+        shape = PhantomDesignTokens.CardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(
@@ -384,7 +515,10 @@ private fun ConnectionStatusCard(
             }
 
             if (state !is ConnectionState.Disconnected) {
-                OutlinedButton(onClick = onDisconnect) {
+                OutlinedButton(
+                    onClick = onDisconnect,
+                    shape = PhantomDesignTokens.ButtonShape,
+                ) {
                     Text(text = stringResource(R.string.term_disconnect))
                 }
             }
@@ -397,6 +531,7 @@ fun SettingsSection(
     initialConfig: AgentConnectionConfig,
     discoveryState: DiscoveryState = DiscoveryState.Idle,
     qrFeedback: QrFeedbackState = QrFeedbackState.None,
+    reduceMotion: Boolean = false,
     onScanQr: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onStartDiscovery: () -> Unit = {},
@@ -422,12 +557,15 @@ fun SettingsSection(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .phantomPressScale(!reduceMotion),
+        shape = PhantomDesignTokens.CardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(PhantomDesignTokens.SECTION_SPACING_DP.dp),
         ) {
             Text(
                 text = stringResource(R.string.settings_conn_title),
@@ -440,6 +578,7 @@ fun SettingsSection(
             ) {
                 Button(
                     onClick = onScanQr,
+                    shape = PhantomDesignTokens.ButtonShape,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.btn_scan_qr))
@@ -447,6 +586,7 @@ fun SettingsSection(
                 val isSearching = discoveryState is DiscoveryState.Searching
                 OutlinedButton(
                     onClick = if (isSearching) onStopDiscovery else onStartDiscovery,
+                    shape = PhantomDesignTokens.ButtonShape,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
@@ -464,7 +604,10 @@ fun SettingsSection(
                     color = MaterialTheme.colorScheme.error,
                 )
                 if (qrFeedback is QrFeedbackState.CameraPermissionDenied) {
-                    OutlinedButton(onClick = onOpenAppSettings) {
+                    OutlinedButton(
+                        onClick = onOpenAppSettings,
+                        shape = PhantomDesignTokens.ButtonShape,
+                    ) {
                         Text(stringResource(R.string.btn_open_app_settings))
                     }
                 }
@@ -488,6 +631,7 @@ fun SettingsSection(
                                 portText = srv.port.toString()
                                 serverName = srv.displayName
                             },
+                            shape = PhantomDesignTokens.ButtonShape,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("${srv.displayName} (${srv.host}:${srv.port})")
@@ -508,6 +652,7 @@ fun SettingsSection(
                                 portText = srv.port.toString()
                                 serverName = srv.displayName
                             },
+                            shape = PhantomDesignTokens.ButtonShape,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("${srv.displayName} (${srv.host}:${srv.port})")
@@ -586,10 +731,161 @@ fun SettingsSection(
                 Button(
                     onClick = { onSaveAndConnect(candidate) },
                     enabled = candidate.isReady,
+                    shape = PhantomDesignTokens.ButtonShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(text = stringResource(R.string.btn_save_and_connect))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAppearanceSettingsScreen(
+    languageMode: AppLanguageMode,
+    themeMode: AgentThemeMode,
+    dynamicColor: Boolean,
+    reduceMotion: Boolean,
+    onSelectLanguage: (AppLanguageMode) -> Unit,
+    onSelectTheme: (AgentThemeMode) -> Unit,
+    onToggleDynamicColor: (Boolean) -> Unit,
+    onToggleReduceMotion: (Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(PhantomDesignTokens.SECTION_SPACING_DP.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.nav_settings),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = PhantomDesignTokens.CardShape,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.term_language), style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = languageMode == AppLanguageMode.SYSTEM,
+                        onClick = { onSelectLanguage(AppLanguageMode.SYSTEM) },
+                        label = { Text(stringResource(R.string.lang_system)) },
+                    )
+                    FilterChip(
+                        selected = languageMode == AppLanguageMode.ZH_TW,
+                        onClick = { onSelectLanguage(AppLanguageMode.ZH_TW) },
+                        label = { Text(stringResource(R.string.lang_zh_tw)) },
+                    )
+                    FilterChip(
+                        selected = languageMode == AppLanguageMode.EN,
+                        onClick = { onSelectLanguage(AppLanguageMode.EN) },
+                        label = { Text(stringResource(R.string.lang_en)) },
+                    )
+                }
+
+                HorizontalDivider()
+
+                Text(stringResource(R.string.theme_title), style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = themeMode == AgentThemeMode.DARK,
+                        onClick = { onSelectTheme(AgentThemeMode.DARK) },
+                        label = { Text(stringResource(R.string.theme_dark)) },
+                    )
+                    FilterChip(
+                        selected = themeMode == AgentThemeMode.LIGHT,
+                        onClick = { onSelectTheme(AgentThemeMode.LIGHT) },
+                        label = { Text(stringResource(R.string.theme_light)) },
+                    )
+                    FilterChip(
+                        selected = themeMode == AgentThemeMode.SYSTEM,
+                        onClick = { onSelectTheme(AgentThemeMode.SYSTEM) },
+                        label = { Text(stringResource(R.string.theme_system)) },
+                    )
+                }
+
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.dynamic_color_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.dynamic_color_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = dynamicColor, onCheckedChange = onToggleDynamicColor)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.reduce_motion_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.reduce_motion_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = reduceMotion, onCheckedChange = onToggleReduceMotion)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentAboutPreviewScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(PhantomDesignTokens.SECTION_SPACING_DP.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.nav_about),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = PhantomDesignTokens.CardShape,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PhantomBrandIcon(size = 64.dp, contentDescription = stringResource(R.string.app_name))
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(R.string.about_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(R.string.about_license),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

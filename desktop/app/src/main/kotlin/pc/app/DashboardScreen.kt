@@ -214,7 +214,10 @@ private fun DeviceTelemetryCard(
             }
             ChartSectionHeader(
                 title = coreNote,
-                rightLabel = "上限 ${state.cpuMaxMHz.roundToInt()} MHz",
+                rightLabel = state.cpuMaxMHz.roundToInt()
+                    .takeIf { it > 0 }
+                    ?.let { DesktopStrings.s("dashboard_cpu_max_mhz", it) }
+                    .orEmpty(),
             )
             CpuLineChart(
                 series = state.cpuSeries,

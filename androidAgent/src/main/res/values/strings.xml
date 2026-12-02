@@ -100,4 +100,19 @@
     <string name="keymapper_card_title">Cross-Device Key Mapper (Bluetooth / Volume)</string>
     <string name="keymapper_card_desc">Bluetooth media keys work without Accessibility by default. For Volume Up + Down combos, you can optionally enable the lightweight Accessibility Service (keys only, never reads screen).</string>
     <string name="btn_open_accessibility">Open Accessibility Settings (Optional)</string>
+
+    <!-- UI Overhaul (P5-05) -->
+    <string name="btn_view_guide">View Guide</string>
+    <string name="btn_hide_guide">Hide Guide</string>
+    <string name="shizuku_guide_detail">1. Install Shizuku from official website.\n2. Start Shizuku via Wireless Debugging.\n3. Return here and tap Authorize to grant UID 2000 shell access.</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_system">System</string>
+    <string name="dynamic_color_title">Dynamic Color (Android 12+)</string>
+    <string name="dynamic_color_desc">Match Material You wallpaper colors</string>
+    <string name="reduce_motion_title">Reduce Motion</string>
+    <string name="reduce_motion_desc">Disable page and card animations (also follows system animator scale)</string>
+    <string name="about_desc">Cross-device Android &amp; Windows control and telemetry hub.</string>
+    <string name="about_license">License: GNU GPL-3.0</string>
 </resources>

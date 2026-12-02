@@ -1,5 +1,11 @@
 package pc.app
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,9 +15,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -19,7 +43,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -30,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -56,25 +80,30 @@ import pc.core.TokenStore
 import pc.core.VDisplayManager
 import pc.core.WakelockHunterService
 
-private enum class AppPage(val labelKey: String) {
-    DASHBOARD("nav_dashboard"),
-    SCENES("nav_scenes"),
-    PROCESSES("nav_processes"),
-    MAINTENANCE("nav_maintenance"),
-    LOGCAT("nav_logcat"),
-    CLIPBOARD("nav_clipboard"),
-    FOCUS("nav_focus"),
-    FILES("nav_files"),
-    KEYMAPPER("nav_key_mapper"),
-    VDISPLAY("nav_virtual_display"),
-    WAKELOCK("nav_wakelock"),
+private enum class AppPage(
+    val labelKey: String,
+    val subtitleKey: String,
+    val icon: ImageVector,
+    val showSharedHeader: Boolean = true,
+) {
+    DASHBOARD("nav_dashboard", "subtitle_dashboard", Icons.Rounded.Dashboard, showSharedHeader = false),
+    SCENES("nav_scenes", "subtitle_scenes", Icons.Rounded.AutoAwesome),
+    PROCESSES("nav_processes", "subtitle_processes", Icons.Rounded.Memory),
+    MAINTENANCE("nav_maintenance", "subtitle_maintenance", Icons.Rounded.Build),
+    LOGCAT("nav_logcat", "subtitle_logcat", Icons.Rounded.Terminal),
+    CLIPBOARD("nav_clipboard", "subtitle_clipboard", Icons.Rounded.ContentPaste),
+    FOCUS("nav_focus", "subtitle_focus", Icons.Rounded.Timer),
+    FILES("nav_files", "subtitle_files", Icons.Rounded.Folder),
+    KEYMAPPER("nav_key_mapper", "subtitle_key_mapper", Icons.Rounded.Keyboard),
+    VDISPLAY("nav_virtual_display", "subtitle_virtual_display", Icons.Rounded.Cast),
+    WAKELOCK("nav_wakelock", "subtitle_wakelock", Icons.Rounded.BatteryAlert),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
- * - 頂部伺服器狀態列（本機 LAN IP、連線裝置數、QR 配對、Token 檢視、語言切換、啟動／停止）
- * - 左側導覽列（由 [DesktopStrings] 驅動即時中英切換）
- * - 主區域由 `desktop:core` 的 StateFlow 驅動即時刷新
+ * - 視窗標題唯一顯示應用程式名稱（頂欄與內容區不重複顯示）。
+ * - 左側導覽列採用 `material-icons-extended` 真實語意圖示。
+ * - 頁面切換與視覺規範統一由 [PhantomDesignTokens] 控制。
  */
 fun main() = application {
     val configStore = remember { ServerConfigStore() }
@@ -139,6 +168,8 @@ fun main() = application {
     var running by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf<String?>(null) }
     var lanAddresses by remember { mutableStateOf(pc.core.LocalNetworkInfo.listLanIpv4Addresses()) }
+    var themeMode by remember { mutableStateOf(DesktopThemeMode.DARK) }
+    var reduceMotion by remember { mutableStateOf(false) }
 
     fun tryStartServer() {
         lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
@@ -148,7 +179,8 @@ fun main() = application {
             startError = null
         } else {
             running = false
-            startError = server.lastStartError ?: result.exceptionOrNull()?.message ?: "伺服器啟動失敗"
+            startError = server.lastStartError ?: result.exceptionOrNull()?.message
+                ?: DesktopStrings.get("topbar_server_start_failed")
         }
     }
 
@@ -198,7 +230,7 @@ fun main() = application {
         },
         title = DesktopStrings.get("app_window_title", language = currentLanguage),
         icon = windowIcon,
-        state = rememberWindowState(width = 1180.dp, height = 760.dp),
+        state = rememberWindowState(width = 1220.dp, height = 780.dp),
     ) {
         val devices by deviceManager.devices.collectAsState()
         val histories by telemetryStore.histories.collectAsState()
@@ -209,9 +241,11 @@ fun main() = application {
         var currentPage by remember { mutableStateOf(AppPage.DASHBOARD) }
         var showToken by remember { mutableStateOf(false) }
         var showQrDialog by remember { mutableStateOf(false) }
-        val connectedDeviceCount = devices.count { it.status == pc.core.DeviceStatus.ONLINE }
+        val connectedDeviceCount = remember(devices) {
+            devices.count { it.status == pc.core.DeviceStatus.ONLINE }
+        }
 
-        MaterialTheme(colorScheme = darkColorScheme()) {
+        PhantomDesktopTheme(themeMode = themeMode) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background,
@@ -226,6 +260,8 @@ fun main() = application {
                         token = token,
                         showToken = showToken,
                         currentLanguage = currentLanguage,
+                        themeMode = themeMode,
+                        reduceMotion = reduceMotion,
                         onCycleLanguage = {
                             val next = when (currentLanguage) {
                                 AppLanguage.SYSTEM -> AppLanguage.ZH_TW
@@ -237,6 +273,14 @@ fun main() = application {
                             config = updated
                             configStore.save(updated)
                         },
+                        onToggleTheme = {
+                            themeMode = if (themeMode == DesktopThemeMode.DARK) {
+                                DesktopThemeMode.LIGHT
+                            } else {
+                                DesktopThemeMode.DARK
+                            }
+                        },
+                        onToggleReduceMotion = { reduceMotion = !reduceMotion },
                         onToggleShowToken = { showToken = !showToken },
                         onShowQr = {
                             lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
@@ -263,109 +307,137 @@ fun main() = application {
                     }
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxSize()) {
-                        NavigationRail(modifier = Modifier.fillMaxHeight().width(88.dp)) {
+                        NavigationRail(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(104.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
                             AppPage.entries.forEach { page ->
                                 val label = DesktopStrings.s(page.labelKey)
                                 NavigationRailItem(
                                     selected = currentPage == page,
                                     onClick = { currentPage = page },
-                                    icon = { Text(label.take(2)) },
-                                    label = { Text(label) },
+                                    icon = { Icon(page.icon, contentDescription = label) },
+                                    label = { Text(label, maxLines = 1) },
                                 )
                             }
                         }
                         VerticalDivider()
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            when (currentPage) {
-                                AppPage.DASHBOARD -> DashboardScreen(
-                                    devices = devices,
-                                    histories = histories,
-                                )
-
-                                AppPage.SCENES -> ScenePanel(
-                                    config = scenesConfig,
-                                    engineState = sceneState,
-                                    currentForegroundProcess = currentProcess,
-                                    onActivateScene = { scene ->
-                                        appScope.launch { sceneEngine.activate(scene) }
-                                    },
-                                    onStopScene = {
-                                        appScope.launch { sceneEngine.stop() }
-                                    },
-                                    onToggleAutoTrigger = { enabled ->
-                                        val updated = scenesConfig.copy(
-                                            autoTrigger = scenesConfig.autoTrigger.copy(enabled = enabled),
+                            AnimatedContent(
+                                targetState = currentPage,
+                                transitionSpec = {
+                                    if (reduceMotion) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        fadeIn(PhantomDesignTokens.pageSpring()) togetherWith
+                                            fadeOut(PhantomDesignTokens.pageSpring())
+                                    }
+                                },
+                            ) { page ->
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    if (page.showSharedHeader) {
+                                        PageIntroBanner(
+                                            titleKey = page.labelKey,
+                                            subtitleKey = page.subtitleKey,
                                         )
-                                        scenesConfig = updated
-                                        sceneConfigStore.save(updated)
-                                    },
-                                    onUpdateFreezePackages = { sceneId, packages ->
-                                        val updated = scenesConfig.copy(
-                                            scenes = scenesConfig.scenes.map { s ->
-                                                if (s.id == sceneId) s.copy(freezePackages = packages) else s
-                                            },
-                                        )
-                                        scenesConfig = updated
-                                        sceneConfigStore.save(updated)
-                                    },
-                                )
+                                        HorizontalDivider()
+                                    }
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        when (page) {
+                                            AppPage.DASHBOARD -> DashboardScreen(
+                                                devices = devices,
+                                                histories = histories,
+                                            )
 
-                                AppPage.PROCESSES -> ProcessPanel(
-                                    devices = devices,
-                                    processService = processService,
-                                )
+                                            AppPage.SCENES -> ScenePanel(
+                                                config = scenesConfig,
+                                                engineState = sceneState,
+                                                currentForegroundProcess = currentProcess,
+                                                onActivateScene = { scene ->
+                                                    appScope.launch { sceneEngine.activate(scene) }
+                                                },
+                                                onStopScene = {
+                                                    appScope.launch { sceneEngine.stop() }
+                                                },
+                                                onToggleAutoTrigger = { enabled ->
+                                                    val updated = scenesConfig.copy(
+                                                        autoTrigger = scenesConfig.autoTrigger.copy(enabled = enabled),
+                                                    )
+                                                    scenesConfig = updated
+                                                    sceneConfigStore.save(updated)
+                                                },
+                                                onUpdateFreezePackages = { sceneId, packages ->
+                                                    val updated = scenesConfig.copy(
+                                                        scenes = scenesConfig.scenes.map { s ->
+                                                            if (s.id == sceneId) s.copy(freezePackages = packages) else s
+                                                        },
+                                                    )
+                                                    scenesConfig = updated
+                                                    sceneConfigStore.save(updated)
+                                                },
+                                            )
 
-                                AppPage.MAINTENANCE -> MaintenancePanel(
-                                    devices = devices,
-                                    apkUploadSession = apkUploadSession,
-                                )
+                                            AppPage.PROCESSES -> ProcessPanel(
+                                                devices = devices,
+                                                processService = processService,
+                                            )
 
-                                AppPage.LOGCAT -> LogcatScreen(
-                                    devices = devices,
-                                    logcatService = logcatService,
-                                )
+                                            AppPage.MAINTENANCE -> MaintenancePanel(
+                                                devices = devices,
+                                                apkUploadSession = apkUploadSession,
+                                            )
 
-                                AppPage.CLIPBOARD -> ClipboardPanel(
-                                    state = clipboardState,
-                                    onToggleEnabled = { enabled ->
-                                        appScope.launch { clipboardSyncService.setEnabled(enabled) }
-                                    },
-                                )
+                                            AppPage.LOGCAT -> LogcatScreen(
+                                                devices = devices,
+                                                logcatService = logcatService,
+                                            )
 
-                                AppPage.FOCUS -> FocusPanel(
-                                    state = focusState,
-                                    onStart = { appScope.launch { focusSession.start() } },
-                                    onPause = { focusSession.pause() },
-                                    onReset = { appScope.launch { focusSession.reset() } },
-                                    onUpdateWhitelist = { focusSession.updateWhitelist(it) },
-                                )
+                                            AppPage.CLIPBOARD -> ClipboardPanel(
+                                                state = clipboardState,
+                                                onToggleEnabled = { enabled ->
+                                                    appScope.launch { clipboardSyncService.setEnabled(enabled) }
+                                                },
+                                            )
 
-                                AppPage.FILES -> FileExplorerPanel(
-                                    devices = devices,
-                                    fileService = fileTransferService,
-                                )
+                                            AppPage.FOCUS -> FocusPanel(
+                                                state = focusState,
+                                                onStart = { appScope.launch { focusSession.start() } },
+                                                onPause = { focusSession.pause() },
+                                                onReset = { appScope.launch { focusSession.reset() } },
+                                                onUpdateWhitelist = { focusSession.updateWhitelist(it) },
+                                            )
 
-                                AppPage.KEYMAPPER -> KeyMapperPanel(
-                                    devices = devices,
-                                    keyMapperService = keyMapperService,
-                                )
+                                            AppPage.FILES -> FileExplorerPanel(
+                                                devices = devices,
+                                                fileService = fileTransferService,
+                                            )
 
-                                AppPage.VDISPLAY -> VDisplayPanel(
-                                    devices = devices,
-                                    commandRouter = commandRouter,
-                                    vDisplayManager = vDisplayManager,
-                                    scrcpyPath = config.scrcpyPath,
-                                    onUpdateScrcpyPath = { newPath ->
-                                        val updated = config.copy(scrcpyPath = newPath)
-                                        config = updated
-                                        configStore.save(updated)
-                                    },
-                                )
+                                            AppPage.KEYMAPPER -> KeyMapperPanel(
+                                                devices = devices,
+                                                keyMapperService = keyMapperService,
+                                            )
 
-                                AppPage.WAKELOCK -> WakelockPanel(
-                                    devices = devices,
-                                    wakelockService = wakelockService,
-                                )
+                                            AppPage.VDISPLAY -> VDisplayPanel(
+                                                devices = devices,
+                                                commandRouter = commandRouter,
+                                                vDisplayManager = vDisplayManager,
+                                                scrcpyPath = config.scrcpyPath,
+                                                onUpdateScrcpyPath = { newPath ->
+                                                    val updated = config.copy(scrcpyPath = newPath)
+                                                    config = updated
+                                                    configStore.save(updated)
+                                                },
+                                            )
+
+                                            AppPage.WAKELOCK -> WakelockPanel(
+                                                devices = devices,
+                                                wakelockService = wakelockService,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -385,7 +457,11 @@ private fun ServerTopBar(
     token: String,
     showToken: Boolean,
     currentLanguage: AppLanguage,
+    themeMode: DesktopThemeMode,
+    reduceMotion: Boolean,
     onCycleLanguage: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onToggleReduceMotion: () -> Unit,
     onToggleShowToken: () -> Unit,
     onShowQr: () -> Unit,
     onToggleServer: () -> Unit,
@@ -410,24 +486,15 @@ private fun ServerTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = DesktopStrings.s("app_window_title"),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = deviceSummary,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (connectedDeviceCount > 0) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
+            Text(
+                text = deviceSummary,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (connectedDeviceCount > 0) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
             when {
                 startError != null -> {
                     Text(
@@ -475,21 +542,48 @@ private fun ServerTopBar(
                     )
                 }
             }
-            OutlinedButton(onClick = onCycleLanguage) {
+            IconButton(onClick = onToggleTheme) {
+                Icon(
+                    imageVector = if (themeMode == DesktopThemeMode.DARK) {
+                        Icons.Rounded.LightMode
+                    } else {
+                        Icons.Rounded.DarkMode
+                    },
+                    contentDescription = DesktopStrings.s(
+                        if (themeMode == DesktopThemeMode.DARK) "theme_light" else "theme_dark",
+                    ),
+                )
+            }
+            OutlinedButton(
+                onClick = onCycleLanguage,
+                shape = PhantomDesignTokens.ButtonShape,
+            ) {
                 Text("${DesktopStrings.s("term_language")}: $langLabel")
             }
-            Button(onClick = onShowQr) {
+            Button(
+                onClick = onShowQr,
+                shape = PhantomDesignTokens.ButtonShape,
+            ) {
                 Text(DesktopStrings.s("topbar_show_qr"))
             }
-            OutlinedButton(onClick = onToggleShowToken) {
+            OutlinedButton(
+                onClick = onToggleShowToken,
+                shape = PhantomDesignTokens.ButtonShape,
+            ) {
                 Text(DesktopStrings.s(if (showToken) "topbar_hide_token" else "topbar_show_token"))
             }
             if (running) {
-                OutlinedButton(onClick = onToggleServer) {
+                OutlinedButton(
+                    onClick = onToggleServer,
+                    shape = PhantomDesignTokens.ButtonShape,
+                ) {
                     Text(DesktopStrings.s("topbar_stop_server"))
                 }
             } else {
-                Button(onClick = onToggleServer) {
+                Button(
+                    onClick = onToggleServer,
+                    shape = PhantomDesignTokens.ButtonShape,
+                ) {
                     Text(DesktopStrings.s("topbar_start_server"))
                 }
             }
