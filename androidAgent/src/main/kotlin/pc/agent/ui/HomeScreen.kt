@@ -223,7 +223,9 @@ fun PhantomAgentApp(
                                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                             )
 
-                            AgentTab.ABOUT -> AgentAboutPreviewScreen()
+                            AgentTab.ABOUT -> AgentAboutScreen(
+                                updateChannel = preferences.updateChannel,
+                            )
                         }
                     }
                 }

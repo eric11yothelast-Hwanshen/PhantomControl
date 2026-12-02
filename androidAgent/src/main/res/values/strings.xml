@@ -168,4 +168,19 @@
     <string name="pref_reset_defaults_title">Reset to Defaults</string>
     <string name="pref_reset_defaults_desc">Restore all preferences to factory defaults</string>
     <string name="btn_reset_defaults">Reset Defaults</string>
+
+    <!-- About & In-App Updater (P5-07) -->
+    <string name="about_version">Version: %1$s</string>
+    <string name="about_github_btn">Open GitHub Repository</string>
+    <string name="update_check_btn">Check for Updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You are already on the latest version.</string>
+    <string name="update_available">New version available: %1$s</string>
+    <string name="update_download_install">Download &amp; Install</string>
+    <string name="update_downloading">Downloading update: %1$d%%</string>
+    <string name="update_checksum_failed">SHA-256 verification failed. Installation was blocked for safety.</string>
+    <string name="update_unknown_sources_hint">Android requires permission to install APKs from this app. Tap below to enable "Allow from this source", then tap Install again.</string>
+    <string name="update_open_unknown_sources">Allow Unknown Apps</string>
+    <string name="update_manual_download">Open Release Page</string>
+    <string name="update_failed">Update check failed: %1$s</string>
 </resources>

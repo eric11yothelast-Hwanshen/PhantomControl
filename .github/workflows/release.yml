@@ -105,11 +105,12 @@ jobs:
             exit 1
           fi
 
-      - name: Stage APK artifacts
+      - name: Stage APK artifacts and SHA-256 checksums
         run: |
           mkdir -p "$RUNNER_TEMP/apk-artifacts"
           cp androidAgent/build/outputs/apk/debug/androidAgent-debug.apk "$RUNNER_TEMP/apk-artifacts/app-debug.apk"
           cp androidAgent/build/outputs/apk/release/androidAgent-release.apk "$RUNNER_TEMP/apk-artifacts/app-release.apk"
+          (cd "$RUNNER_TEMP/apk-artifacts" && sha256sum app-debug.apk > app-debug.apk.sha256 && sha256sum app-release.apk > app-release.apk.sha256)
 
       - name: Remove temporary keystore
         if: always()
@@ -121,7 +122,9 @@ jobs:
           name: android-apks
           path: |
             ${{ runner.temp }}/apk-artifacts/app-debug.apk
+            ${{ runner.temp }}/apk-artifacts/app-debug.apk.sha256
             ${{ runner.temp }}/apk-artifacts/app-release.apk
+            ${{ runner.temp }}/apk-artifacts/app-release.apk.sha256
           if-no-files-found: error
 
   desktop:
@@ -170,16 +173,22 @@ jobs:
             exit 1
           }
 
+          $hash = (Get-FileHash -Path $expectedExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $fileName = Split-Path -Leaf $expectedExe
+          Set-Content -Path "$expectedExe.sha256" -Value "$hash  $fileName" -Encoding Ascii
+
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: desktop-installer
-          path: installer/output/PhantomControl-Setup-*.exe
+          path: |
+            installer/output/PhantomControl-Setup-*.exe
+            installer/output/PhantomControl-Setup-*.exe.sha256
           if-no-files-found: error
 
   release:
     needs: [android, desktop]
-    if: github.event_name == 'push' || inputs.publish == true
+    if: always() && (github.event_name == 'push' || inputs.publish == true) && (needs.android.result == 'success' || needs.desktop.result == 'success')
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
@@ -227,23 +236,27 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION="${RELEASE_TAG#v}"
-          SETUP_EXE="dist/PhantomControl-Setup-${VERSION}.exe"
-
-          for asset in "dist/app-debug.apk" "dist/app-release.apk" "$SETUP_EXE"; do
-            if [ ! -f "$asset" ]; then
-              echo "::error::Expected release asset not found: $asset"
-              exit 1
-            fi
-          done
+          shopt -s nullglob
+          ASSETS=(
+            dist/app-debug.apk
+            dist/app-debug.apk.sha256
+            dist/app-release.apk
+            dist/app-release.apk.sha256
+            dist/PhantomControl-Setup-*.exe
+            dist/PhantomControl-Setup-*.exe.sha256
+          )
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "::error::No release assets found in dist/"
+            exit 1
+          fi
+          printf 'Attaching release assets:\n'
+          printf '  - %s\n' "${ASSETS[@]}"
 
           # 測試版先行政策：一律以 prerelease=true 建立 Release
           # 升格=手動編輯同 tag Release 取消 prerelease，不重打包
           # 不啟用 generate_release_notes，全文採自 CHANGELOG.md 對應段落
           gh release create "$RELEASE_TAG" \
-            "dist/app-debug.apk" \
-            "dist/app-release.apk" \
-            "$SETUP_EXE" \
+            "${ASSETS[@]}" \
             --title "$RELEASE_TAG" \
             --notes-file notes.md \
             --prerelease
