@@ -281,6 +281,23 @@ class AgentCommandExecutor(
         }.getOrElse { e ->
             return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "proc.snapshot 參數格式錯誤：${e.message}")
         }
+        if (args.scope.equals("power", ignoreCase = true)) {
+            // 鐵律①：一律經 AIDL execShell 執行 dumpsys power / batterystats
+            val powerRes = execShell("dumpsys power", request.timeoutMs)
+            if (powerRes.exitCode != 0) {
+                return shellToCmdResult(request, deviceId, powerRes)
+            }
+            val batteryStatsOut = if (args.includeBatteryStats) {
+                val bsRes = execShell("dumpsys batterystats --charged", request.timeoutMs.coerceAtLeast(30_000))
+                if (bsRes.exitCode == 0) bsRes.stdout else null
+            } else {
+                null
+            }
+            val parsed = WakelockParser.parse(powerRes.stdout, batteryStatsOut)
+            val data = EnvelopeCodec.json.encodeToJsonElement(parsed).jsonObject
+            return okResult(request, deviceId, powerRes.exitCode, powerRes.stdout, powerRes.stderr, data)
+        }
+
         val res = execShell("dumpsys meminfo --checkin", request.timeoutMs)
         if (res.exitCode != 0) {
             return shellToCmdResult(request, deviceId, res)

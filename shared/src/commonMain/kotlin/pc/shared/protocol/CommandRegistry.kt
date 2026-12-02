@@ -11,7 +11,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 11
+const val PROTOCOL_REGISTRY_VERSION: Int = 12
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -223,6 +223,7 @@ data class DndResult(
 @Serializable
 data class ProcSnapshotArgs(
     val scope: String = "meminfo",
+    val includeBatteryStats: Boolean = false,
 )
 
 /**
@@ -551,4 +552,41 @@ data class VDisplayCreateResult(
 @Serializable
 data class VDisplayDestroyArgs(
     val displayId: String,
+)
+
+/**
+ * 單筆系統喚醒鎖（WakeLock）條目；版本不可得欄位一律為 null，絕不造假數字。
+ */
+@Serializable
+data class WakelockEntry(
+    val tag: String,
+    val type: String,
+    val uid: Int? = null,
+    val pid: Int? = null,
+    val packageName: String? = null,
+    val heldMs: Long? = null,
+    val wakeupCount: Int? = null,
+)
+
+/**
+ * 標記該 Android 版本 `dumpsys power` / `batterystats` 各欄位可得性。
+ */
+@Serializable
+data class PowerFieldAvailability(
+    val wakefulness: Boolean,
+    val wakeLocks: Boolean,
+    val heldDuration: Boolean,
+    val batteryStatsWakeups: Boolean,
+)
+
+/**
+ * `proc.snapshot`（`scope = "power"`）回傳 data 模型。
+ */
+@Serializable
+data class PowerSnapshotResult(
+    val scope: String = "power",
+    val wakefulness: String? = null,
+    val wakelocks: List<WakelockEntry> = emptyList(),
+    val totalWakeups: Int? = null,
+    val availability: PowerFieldAvailability,
 )
