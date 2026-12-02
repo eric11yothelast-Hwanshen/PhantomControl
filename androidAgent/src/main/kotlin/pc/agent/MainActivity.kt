@@ -190,7 +190,17 @@ class MainActivity : ComponentActivity() {
             deviceIdProvider = { deviceIdFlow.value },
             collectTelemetry = { shizukuController.collectTelemetry() },
             sendFrame = { frame -> wiring.sendMessage(frame) },
-            intervalOverrideMsProvider = { currentPrefsFlow.value.telemetryIntervalSec * 1_000L },
+            intervalOverrideMsProvider = {
+                val prefs = currentPrefsFlow.value
+                val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                val screenOff = pm?.isInteractive == false
+                PowerSavePolicy.effectiveIntervalMs(
+                    baseIntervalMs = prefs.telemetryIntervalSec * 1_000L,
+                    screenOff = screenOff,
+                    foregroundServiceEnabled = prefs.keepAliveForegroundService,
+                    powerSaveEnabled = prefs.screenOffPowerSave,
+                )
+            },
         )
         telemetrySender.start(lifecycleScope)
         shizukuController.registerListeners()
@@ -261,6 +271,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         shizukuController.refreshStatus()
         refreshWifiStatus(networkLost = false)
+    }
+
+    override fun onStop() {
+        discoveryController.stopSearch()
+        super.onStop()
     }
 
     override fun onDestroy() {

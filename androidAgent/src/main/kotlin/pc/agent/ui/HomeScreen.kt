@@ -685,6 +685,7 @@ fun SettingsSection(
                                 host = srv.host
                                 portText = srv.port.toString()
                                 serverName = srv.displayName
+                                onStopDiscovery()
                             },
                             shape = PhantomDesignTokens.ButtonShape,
                             modifier = Modifier.fillMaxWidth(),

@@ -56,6 +56,7 @@ interface MdnsDiscoveryBackend {
 class MdnsDiscoveryController(
     private val backend: MdnsDiscoveryBackend,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    private val stopOnFirstFound: Boolean = false,
 ) {
     private val _state = MutableStateFlow<DiscoveryState>(DiscoveryState.Idle)
     val state: StateFlow<DiscoveryState> = _state.asStateFlow()
@@ -77,7 +78,14 @@ class MdnsDiscoveryController(
                     discoveredMap["${server.host}:${server.port}"] = server
                     discoveredMap.values.toList()
                 }
-                _state.value = DiscoveryState.Searching(snapshot)
+                if (stopOnFirstFound) {
+                    timeoutJob?.cancel()
+                    timeoutJob = null
+                    runCatching { backend.stopDiscovery() }
+                    _state.value = DiscoveryState.Completed(snapshot)
+                } else {
+                    _state.value = DiscoveryState.Searching(snapshot)
+                }
             },
             onLost = { serviceName ->
                 val snapshot = synchronized(discoveredMap) {
