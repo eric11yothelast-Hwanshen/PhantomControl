@@ -153,6 +153,10 @@ object DesktopStrings {
         // Dashboard empty & status
         "dashboard_empty" to "No phone connected yet. Open PhantomControl on your phone and pair to see live stats here.",
         "dashboard_select_device" to "Select a connected device to view details.",
+        "dashboard_cpu_max_mhz" to "Max %d MHz",
+        "theme_dark" to "Dark",
+        "theme_light" to "Light",
+        "reduce_motion" to "Reduce Motion",
     )
 
     val zhTwMap: Map<String, String> = mapOf(
@@ -239,5 +243,9 @@ object DesktopStrings {
         // 儀表板空狀態
         "dashboard_empty" to "還沒有手機連上來。打開手機上的幻控，連線後這裡會自動更新。",
         "dashboard_select_device" to "請點選一台已連線裝置查看詳細狀態。",
+        "dashboard_cpu_max_mhz" to "最高 %d MHz",
+        "theme_dark" to "深色",
+        "theme_light" to "淺色",
+        "reduce_motion" to "減少動畫",
     )
 }

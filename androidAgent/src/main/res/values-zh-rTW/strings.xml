@@ -100,4 +100,19 @@
     <string name="keymapper_card_title">跨端按鍵映射（藍牙鍵／音量鍵）</string>
     <string name="keymapper_card_desc">藍牙耳機媒體鍵預設免無障礙即可運作。如需「音量上＋音量下」組合鍵，可選擇性開啟極輕量無障礙服務（僅攔截按鍵，不讀取畫面）。</string>
     <string name="btn_open_accessibility">開啟無障礙設定（可選）</string>
+
+    <!-- UI 翻修（P5-05） -->
+    <string name="btn_view_guide">查看說明</string>
+    <string name="btn_hide_guide">收合說明</string>
+    <string name="shizuku_guide_detail">1. 前往官網安裝 Shizuku。\n2. 透過無線偵錯啟動 Shizuku 服務。\n3. 回到這裡點選授權，即可啟用系統級控制。</string>
+    <string name="theme_title">佈景主題</string>
+    <string name="theme_dark">深色</string>
+    <string name="theme_light">淺色</string>
+    <string name="theme_system">跟隨系統</string>
+    <string name="dynamic_color_title">動態色彩（Android 12+）</string>
+    <string name="dynamic_color_desc">跟隨桌布套用 Material You 配色</string>
+    <string name="reduce_motion_title">減少動畫</string>
+    <string name="reduce_motion_desc">關閉頁面與卡片動畫（亦會自動跟隨系統動畫倍速）</string>
+    <string name="about_desc">跨裝置 Android 與 Windows 控制與即時遙測中樞。</string>
+    <string name="about_license">授權條款：GNU GPL-3.0</string>
 </resources>
