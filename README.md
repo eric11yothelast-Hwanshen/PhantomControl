@@ -46,8 +46,28 @@ PhantomControl 解決現有工具（單機 Shizuku 工具、高延遲 HTTP 輪�
 ## 環境需求
 
 - Android：Android 10+（API 29）、已安裝並啟用 [Shizuku](https://shizuku.rikka.app/)
-- Windows：Windows 10/11 x64，JDK 17+（Gradle）
+- Windows：Windows 10/11 x64（使用 Release 安裝檔免額外安裝 JDK；開發建置需 JDK 17+）
 - 網路：LAN 或 Tailscale 虛擬內網
+
+## 下載與安裝
+
+前往 [GitHub Releases](https://github.com/eric11yothelast-Hwanshen/PhantomControl/releases) 下載對應版本資產：
+
+| 資產檔名 | 說明 |
+| --- | --- |
+| `app-release.apk` | Android 正式簽章版（推薦安裝，以固定發佈金鑰簽章） |
+| `app-debug.apk` | Android Debug 簽章版（供開發與除錯使用） |
+| `PhantomControl-Setup-<版本>.exe` | Windows x64 桌面端單一安裝檔（Inno Setup，內含執行環境 JRE） |
+
+### 安裝注意事項
+
+- **簽章與覆蓋升級**：`app-release.apk` 後續版本間（release → release）可直接覆蓋安裝並保留既有設定與資料；`app-debug.apk` 與 `app-release.apk` 簽章不同，切換版本時（debug ↔ release）須先解除安裝舊版。
+- **Android 端前置**：需安裝並啟動 [Shizuku](https://shizuku.rikka.app/)，再於「幻控 Agent」中完成授權。
+- **Windows 端前置**：使用虛擬副屏（vdisplay）單 App 串流功能時，需自行安裝 ADB 與 scrcpy 3.0+。
+
+## 版本紀錄
+
+- **v0.1.0（2026-12-02）**：首版測試版（Pre-release），涵蓋 Phase 1~3 全功能與發佈管線，詳見 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 開發者建置與實機接線
 

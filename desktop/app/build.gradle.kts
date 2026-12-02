@@ -22,5 +22,18 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "pc.app.MainKt"
+
+        nativeDistributions {
+            packageName = "PhantomControl"
+            // 與 tag 版號、CHANGELOG 段落同步
+            packageVersion = "0.1.0"
+            description = "幻控 PhantomControl — 跨裝置 Android + Windows 系統級控制與硬體遙測中樞"
+            vendor = "PhantomControl"
+
+            windows {
+                // 永久沿用，發佈後不得更換
+                upgradeUuid = "8fca502b-6867-4f33-b6d5-98cf2b8ea128"
+            }
+        }
     }
 }

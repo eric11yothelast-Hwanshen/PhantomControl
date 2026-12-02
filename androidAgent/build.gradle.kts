@@ -25,6 +25,53 @@ android {
         versionName = "0.1.0"
     }
 
+    val keystorePath = providers.environmentVariable("PC_KEYSTORE_FILE")
+        .orElse(providers.gradleProperty("pcKeystoreFile"))
+        .orNull
+        ?.takeIf { it.isNotBlank() }
+    val keystorePassword = providers.environmentVariable("PC_KEYSTORE_PASSWORD")
+        .orElse(providers.gradleProperty("pcKeystorePassword"))
+        .orNull
+        ?.takeIf { it.isNotBlank() }
+    val keyAliasValue = providers.environmentVariable("PC_KEY_ALIAS")
+        .orElse(providers.gradleProperty("pcKeyAlias"))
+        .orNull
+        ?.takeIf { it.isNotBlank() }
+    val keyPasswordValue = providers.environmentVariable("PC_KEY_PASSWORD")
+        .orElse(providers.gradleProperty("pcKeyPassword"))
+        .orNull
+        ?.takeIf { it.isNotBlank() }
+    val keystoreFileObj = keystorePath?.let { file(it) }
+    val releaseKeystoreReady = keystoreFileObj != null &&
+        keystoreFileObj.isFile &&
+        keystorePassword != null &&
+        keyAliasValue != null &&
+        keyPasswordValue != null
+
+    signingConfigs {
+        create("release") {
+            // 僅當環境變數齊備且 keystore 檔案存在時配置；缺少任一項則整組跳過
+            if (releaseKeystoreReady) {
+                storeFile = keystoreFileObj
+                storePassword = keystorePassword
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // 本地/CI 無金鑰時 fallback 至 debug 簽章，正式發佈由 release.yml 的 apksigner 紅線驗證把關
+            signingConfig = if (releaseKeystoreReady) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
     }
