@@ -62,11 +62,17 @@ class ShizukuController(private val context: Context) {
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         refreshStatus()
+        val granted = runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (granted && service == null) {
+            bindUserService()
+        }
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        service = null
-        refreshStatus()
+        unbindUserService()
+        _status.value = if (isShizukuInstalled()) ShizukuStatus.NOT_RUNNING else ShizukuStatus.NOT_INSTALLED
     }
 
     private val permissionResultListener =

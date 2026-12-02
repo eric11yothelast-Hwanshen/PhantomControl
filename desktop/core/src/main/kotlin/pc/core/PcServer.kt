@@ -166,19 +166,24 @@ class PcServer(
         configureApiRoutes(application)
     }
 
+    private suspend fun guardLocalApi(call: io.ktor.server.application.ApplicationCall): Boolean {
+        val remoteHost = call.request.local.remoteAddress
+        if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
+            call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
+            return false
+        }
+        val token = call.request.headers[HEADER_TOKEN].orEmpty()
+        if (!tokenStore.verify(token)) {
+            call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
+            return false
+        }
+        return true
+    }
+
     internal fun configureApiRoutes(application: Application) {
         application.routing {
             get(API_DEVICES_PATH) {
-                val remoteHost = call.request.local.remoteAddress
-                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
-                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
-                    return@get
-                }
-                val token = call.request.headers[HEADER_TOKEN].orEmpty()
-                if (!tokenStore.verify(token)) {
-                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
-                    return@get
-                }
+                if (!guardLocalApi(call)) return@get
                 val body = EnvelopeCodec.json.encodeToString(
                     ListSerializer(DeviceSnapshot.serializer()),
                     deviceManager.listDevices(),
@@ -187,16 +192,7 @@ class PcServer(
             }
 
             post("/api/devices/{deviceId}/shell") {
-                val remoteHost = call.request.local.remoteAddress
-                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
-                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
-                    return@post
-                }
-                val token = call.request.headers[HEADER_TOKEN].orEmpty()
-                if (!tokenStore.verify(token)) {
-                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
-                    return@post
-                }
+                if (!guardLocalApi(call)) return@post
                 val deviceId = call.parameters["deviceId"].orEmpty()
                 val rawBody = call.receiveText()
                 val args = runCatching {
@@ -235,17 +231,124 @@ class PcServer(
                 call.respondText(responseBody, ContentType.Application.Json)
             }
 
+            get("/api/devices/{deviceId}/telemetry") {
+                if (!guardLocalApi(call)) return@get
+                val deviceId = call.parameters["deviceId"].orEmpty()
+                val windowSeconds = call.request.queryParameters["windowSeconds"]?.toIntOrNull() ?: 0
+                if (windowSeconds < 0) {
+                    call.respondText("windowSeconds must be >= 0", status = HttpStatusCode.BadRequest)
+                    return@get
+                }
+                val history = telemetryStore.getHistory(deviceId)
+                if (history == null) {
+                    call.respondText("No telemetry for device $deviceId", status = HttpStatusCode.NotFound)
+                    return@get
+                }
+                val body = if (windowSeconds == 0) {
+                    val latest = history.latest
+                    if (latest == null) {
+                        call.respondText("No latest telemetry for device $deviceId", status = HttpStatusCode.NotFound)
+                        return@get
+                    }
+                    EnvelopeCodec.encode(latest)
+                } else {
+                    val frames = history.realtimeFrames
+                    val filtered = if (frames.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val cutoff = frames.last().ts - windowSeconds.toLong() * 1_000L
+                        frames.filter { it.ts >= cutoff }
+                    }
+                    filtered.joinToString(prefix = "[", postfix = "]") { EnvelopeCodec.encode(it) }
+                }
+                call.respondText(body, ContentType.Application.Json)
+            }
+
+            post("/api/devices/{deviceId}/apk-install") {
+                if (!guardLocalApi(call)) return@post
+                val deviceId = call.parameters["deviceId"].orEmpty()
+                val req = runCatching {
+                    EnvelopeCodec.json.decodeFromString(ApkInstallApiRequest.serializer(), call.receiveText())
+                }.getOrElse {
+                    call.respondText("Invalid ApkInstallApiRequest", status = HttpStatusCode.BadRequest)
+                    return@post
+                }
+                val apkSession = ApkUploadSession(deviceManager, commandRouter)
+                val (installRes, _) = apkSession.uploadAndInstall(
+                    deviceId = deviceId,
+                    apkFile = java.io.File(req.apkPath),
+                    grantPermissions = req.grantPermissions,
+                )
+                if (!installRes.ok) {
+                    val responseBody = EnvelopeCodec.json.encodeToString(
+                        ShellApiResponse.serializer(),
+                        ShellApiResponse.fromCmdResult(installRes),
+                    )
+                    call.respondText(responseBody, ContentType.Application.Json, status = HttpStatusCode.BadGateway)
+                    return@post
+                }
+                val activity = req.launchActivity?.trim()?.takeIf { it.isNotEmpty() }
+                if (activity != null) {
+                    commandRouter.execShell(deviceId = deviceId, command = "am start -n $activity")
+                }
+                val responseBody = EnvelopeCodec.json.encodeToString(
+                    ShellApiResponse.serializer(),
+                    ShellApiResponse.fromCmdResult(installRes),
+                )
+                call.respondText(responseBody, ContentType.Application.Json)
+            }
+
+            get("/api/devices/{deviceId}/logcat") {
+                if (!guardLocalApi(call)) return@get
+                val deviceId = call.parameters["deviceId"].orEmpty()
+                val filter = call.request.queryParameters["filter"]?.takeIf { it.isNotBlank() }
+                val lines = (call.request.queryParameters["lines"]?.toIntOrNull() ?: 200).coerceIn(1, 5_000)
+                val service = LogcatService(commandRouter, logcatBuffer)
+                var tempSubId: String? = null
+                val events = try {
+                    if (!logcatBuffer.hasLogsForDevice(deviceId)) {
+                        val (subRes, subId) = service.subscribe(deviceId = deviceId, filter = filter)
+                        if (subRes.ok && subId != null) {
+                            tempSubId = subId
+                            delay(500L)
+                        }
+                    }
+                    logcatBuffer.query(deviceId = deviceId, keyword = filter, limit = lines)
+                } finally {
+                    tempSubId?.let { id -> runCatching { service.unsubscribe(deviceId, id) } }
+                }
+                val body = events.joinToString(prefix = "[", postfix = "]") { EnvelopeCodec.encode(it) }
+                call.respondText(body, ContentType.Application.Json)
+            }
+
+            post("/api/devices/{deviceId}/ui-hierarchy") {
+                if (!guardLocalApi(call)) return@post
+                val deviceId = call.parameters["deviceId"].orEmpty()
+                val args = runCatching {
+                    EnvelopeCodec.json.decodeFromString(pc.shared.protocol.UiHierarchyArgs.serializer(), call.receiveText())
+                }.getOrElse {
+                    pc.shared.protocol.UiHierarchyArgs(format = "xml")
+                }
+                val jsonArgs = EnvelopeCodec.json.encodeToJsonElement(
+                    pc.shared.protocol.UiHierarchyArgs.serializer(),
+                    args,
+                ) as kotlinx.serialization.json.JsonObject
+                val result = commandRouter.dispatch(
+                    deviceId = deviceId,
+                    cmd = CommandRegistry.UI_HIERARCHY,
+                    args = jsonArgs,
+                    timeoutMs = 20_000,
+                )
+                if (!result.ok) {
+                    call.respondText(result.error?.message ?: "傾印 UI 節點樹失敗", status = HttpStatusCode.BadGateway)
+                    return@post
+                }
+                val dataBody = result.data?.toString() ?: "{}"
+                call.respondText(dataBody, ContentType.Application.Json)
+            }
+
             get("/api/devices/{deviceId}/processes") {
-                val remoteHost = call.request.local.remoteAddress
-                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
-                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
-                    return@get
-                }
-                val token = call.request.headers[HEADER_TOKEN].orEmpty()
-                if (!tokenStore.verify(token)) {
-                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
-                    return@get
-                }
+                if (!guardLocalApi(call)) return@get
                 val deviceId = call.parameters["deviceId"].orEmpty()
                 val service = ProcessControlService(commandRouter)
                 val (res, processes) = service.getProcesses(deviceId)
@@ -261,16 +364,7 @@ class PcServer(
             }
 
             get("/api/devices/{deviceId}/appops") {
-                val remoteHost = call.request.local.remoteAddress
-                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
-                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
-                    return@get
-                }
-                val token = call.request.headers[HEADER_TOKEN].orEmpty()
-                if (!tokenStore.verify(token)) {
-                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
-                    return@get
-                }
+                if (!guardLocalApi(call)) return@get
                 val deviceId = call.parameters["deviceId"].orEmpty()
                 val pkg = call.request.queryParameters["pkg"].orEmpty()
                 if (pkg.isBlank()) {
@@ -291,16 +385,7 @@ class PcServer(
             }
 
             post("/api/devices/{deviceId}/appops-set") {
-                val remoteHost = call.request.local.remoteAddress
-                if (!isAllowedApiHost(remoteHost, config.apiListenHost)) {
-                    call.respondText("Forbidden: API only allows loopback", status = HttpStatusCode.Forbidden)
-                    return@post
-                }
-                val token = call.request.headers[HEADER_TOKEN].orEmpty()
-                if (!tokenStore.verify(token)) {
-                    call.respondText("Unauthorized", status = HttpStatusCode.Unauthorized)
-                    return@post
-                }
+                if (!guardLocalApi(call)) return@post
                 val deviceId = call.parameters["deviceId"].orEmpty()
                 val rawBody = call.receiveText()
                 val args = runCatching {
@@ -332,10 +417,12 @@ class PcServer(
                     }
                 }
 
-                // 1. 讀取第一幀：必須為 agent.hello，未驗證前絕不派發任何命令
-                val firstFrame = incoming.receiveCatching().getOrNull() as? Frame.Text
+                // 1. 讀取第一幀：必須於逾時內收到 agent.hello，未驗證前絕不派發任何命令
+                val firstFrame = kotlinx.coroutines.withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) {
+                    incoming.receiveCatching().getOrNull() as? Frame.Text
+                }
                 if (firstFrame == null) {
-                    close(CloseReason(CLOSE_CODE_AUTH_DENIED, "未收到 agent.hello"))
+                    close(CloseReason(CLOSE_CODE_AUTH_DENIED, "未於時限內收到 agent.hello"))
                     return@webSocket
                 }
 
@@ -477,6 +564,7 @@ class PcServer(
         const val DEFAULT_HEARTBEAT_INTERVAL_MS: Long = 5_000L
         const val DEFAULT_HEARTBEAT_TIMEOUT_MS: Long = 15_000L
         const val DEFAULT_TELEMETRY_INTERVAL_MS: Int = 1_000
+        const val HANDSHAKE_TIMEOUT_MS: Long = 10_000L
 
         private val LOOPBACK_HOSTS: Set<String> = setOf(
             "127.0.0.1",

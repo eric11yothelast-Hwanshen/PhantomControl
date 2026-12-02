@@ -453,16 +453,25 @@ class AgentCommandExecutor(
 
         if (args.restore) {
             val snap = displaySnapshot
-            execShell("wm size reset", request.timeoutMs)
-            execShell("wm density reset", request.timeoutMs)
-            if (snap?.refreshRate != null) {
+            if (snap == null) {
+                return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "尚無可還原的顯示設定快照")
+            }
+            snap.size?.takeIf { WM_SIZE_REGEX.matches(it) }?.let { prevSize ->
+                val r = execShell("wm size $prevSize", request.timeoutMs)
+                if (r.exitCode != 0) return shellToCmdResult(request, deviceId, r)
+            }
+            snap.density?.takeIf { it in 72..1200 }?.let { prevDensity ->
+                val r = execShell("wm density $prevDensity", request.timeoutMs)
+                if (r.exitCode != 0) return shellToCmdResult(request, deviceId, r)
+            }
+            if (snap.refreshRate != null) {
                 execShell("settings put system peak_refresh_rate ${snap.refreshRate}", request.timeoutMs)
             } else {
                 execShell("settings delete system peak_refresh_rate", request.timeoutMs)
             }
             displaySnapshot = null
             val data = EnvelopeCodec.json.encodeToJsonElement(
-                DisplaySetResult(snapshot = snap ?: DisplaySnapshot()),
+                DisplaySetResult(snapshot = snap),
             ).jsonObject
             return okResult(request, deviceId, data = data)
         }
@@ -522,7 +531,11 @@ class AgentCommandExecutor(
         }.getOrElse { e ->
             return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "logcat.subscribe 參數錯誤：${e.message}")
         }
-        val subId = manager.subscribe(deviceId = deviceId, minLevel = args.level, filter = args.filter)
+        val subId = runCatching {
+            manager.subscribe(deviceId = deviceId, minLevel = args.level, filter = args.filter)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.CAPABILITY_MISSING, "啟動 Logcat 失敗：${e.message}")
+        }
         val data = EnvelopeCodec.json.encodeToJsonElement(
             LogcatSubscribeResult(subscriptionId = subId),
         ).jsonObject

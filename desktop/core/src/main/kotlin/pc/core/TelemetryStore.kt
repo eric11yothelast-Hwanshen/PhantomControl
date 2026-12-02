@@ -89,16 +89,22 @@ data class DeviceTelemetryHistory(
  * - 寫入複雜度 O(1)，裝置離線時保留最後快照不清除。
  */
 class TelemetryStore(
-    private val realtimeCapacity: Int = REALTIME_CAPACITY,
-    private val trendCapacity: Int = TREND_CAPACITY,
+    realtimeCapacity: Int = REALTIME_CAPACITY,
+    trendCapacity: Int = TREND_CAPACITY,
     private val trendBucketMs: Long = TREND_BUCKET_MS,
 ) {
+    @Volatile
+    private var maxRealtimeCapacity: Int = realtimeCapacity.coerceIn(1, MAX_POINTS_PER_DEVICE)
+
+    @Volatile
+    private var maxTrendCapacity: Int = trendCapacity.coerceIn(1, MAX_POINTS_PER_DEVICE)
+
+    val currentRealtimeCapacity: Int get() = maxRealtimeCapacity
+
     private class DeviceBuffers(
-        realtimeCapacity: Int,
-        trendCapacity: Int,
+        var realtime: RingBuffer<TelemetryFrame>,
+        var trend: RingBuffer<TelemetryFrame>,
     ) {
-        val realtime = RingBuffer<TelemetryFrame>(realtimeCapacity)
-        val trend = RingBuffer<TelemetryFrame>(trendCapacity)
         var currentBucketIndex: Long = Long.MIN_VALUE
         var bucketCount: Int = 0
         var latest: TelemetryFrame? = null
@@ -109,11 +115,37 @@ class TelemetryStore(
     val histories: StateFlow<Map<String, DeviceTelemetryHistory>> = _histories.asStateFlow()
 
     /**
+     * 動態調整每裝置保留點數上限（1..[MAX_POINTS_PER_DEVICE]），立即套用於既有與後續資料。
+     */
+    fun updateMaxPoints(maxPoints: Int) {
+        val clamped = maxPoints.coerceIn(1, MAX_POINTS_PER_DEVICE)
+        maxRealtimeCapacity = clamped
+        maxTrendCapacity = clamped
+        for ((deviceId, buffers) in perDevice) {
+            synchronized(buffers) {
+                val oldRealtime = buffers.realtime.toList().takeLast(clamped)
+                val newRealtime = RingBuffer<TelemetryFrame>(clamped)
+                oldRealtime.forEach { newRealtime.add(it) }
+                buffers.realtime = newRealtime
+
+                val oldTrend = buffers.trend.toList().takeLast(clamped)
+                val newTrend = RingBuffer<TelemetryFrame>(clamped)
+                oldTrend.forEach { newTrend.add(it) }
+                buffers.trend = newTrend
+            }
+            publish(deviceId, buffers)
+        }
+    }
+
+    /**
      * 寫入一幀遙測資料（O(1) 寫入雙環形緩衝）並更新 StateFlow。
      */
     fun record(frame: TelemetryFrame) {
         val buffers = perDevice.computeIfAbsent(frame.deviceId) {
-            DeviceBuffers(realtimeCapacity, trendCapacity)
+            DeviceBuffers(
+                realtime = RingBuffer(maxRealtimeCapacity),
+                trend = RingBuffer(maxTrendCapacity),
+            )
         }
         synchronized(buffers) {
             buffers.realtime.add(frame)
@@ -235,6 +267,7 @@ class TelemetryStore(
     companion object {
         const val REALTIME_CAPACITY: Int = 60
         const val TREND_CAPACITY: Int = 60
+        const val MAX_POINTS_PER_DEVICE: Int = 300
         const val TREND_BUCKET_MS: Long = 5_000L
     }
 }

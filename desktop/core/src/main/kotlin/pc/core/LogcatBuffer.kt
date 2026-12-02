@@ -24,8 +24,13 @@ import java.util.concurrent.ConcurrentHashMap
  * - 透過 `events` SharedFlow 與 `logsBySubscription` StateFlow 供 GUI 與 Phase 3 MCP 查詢。
  */
 class LogcatBuffer(
-    private val capacityPerSubscription: Int = DEFAULT_CAPACITY,
+    capacityPerSubscription: Int = DEFAULT_CAPACITY,
 ) {
+    @Volatile
+    private var maxCapacity: Int = capacityPerSubscription.coerceIn(1, MAX_CAPACITY_LIMIT)
+
+    val currentCapacity: Int get() = maxCapacity
+
     private val buffers = ConcurrentHashMap<String, RingBuffer<EventLogcat>>()
     private val _events = MutableSharedFlow<EventLogcat>(extraBufferCapacity = 1024)
     val events: SharedFlow<EventLogcat> = _events.asSharedFlow()
@@ -33,9 +38,26 @@ class LogcatBuffer(
     private val _logsBySubscription = MutableStateFlow<Map<String, List<EventLogcat>>>(emptyMap())
     val logsBySubscription: StateFlow<Map<String, List<EventLogcat>>> = _logsBySubscription.asStateFlow()
 
+    /**
+     * 動態調整每訂閱緩衝行數上限（供設定頁調整用）。
+     */
+    fun updateCapacity(newCapacity: Int) {
+        val clamped = newCapacity.coerceIn(1, MAX_CAPACITY_LIMIT)
+        maxCapacity = clamped
+        val next = LinkedHashMap(_logsBySubscription.value)
+        for ((subId, ring) in buffers) {
+            val retained = synchronized(ring) { ring.toList().takeLast(clamped) }
+            val replacement = RingBuffer<EventLogcat>(clamped)
+            retained.forEach { replacement.add(it) }
+            buffers[subId] = replacement
+            next[subId] = retained
+        }
+        _logsBySubscription.value = next
+    }
+
     fun record(event: EventLogcat) {
         val ring = buffers.computeIfAbsent(event.subscriptionId) {
-            RingBuffer(capacityPerSubscription)
+            RingBuffer(maxCapacity)
         }
         val snapshot = synchronized(ring) {
             ring.add(event)
@@ -98,7 +120,8 @@ class LogcatBuffer(
         _logsBySubscription.value.values.any { list -> list.any { it.deviceId == deviceId } }
 
     companion object {
-        const val DEFAULT_CAPACITY: Int = 5_000
+        const val DEFAULT_CAPACITY: Int = 2_000
+        const val MAX_CAPACITY_LIMIT: Int = 10_000
 
         private val LEVEL_ORDER = mapOf(
             "V" to 0,

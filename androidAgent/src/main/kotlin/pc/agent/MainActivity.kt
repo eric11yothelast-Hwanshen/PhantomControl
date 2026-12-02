@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
         mediaKeyBridge.stop()
         logcatManager.unsubscribeAll()
         telemetrySender.stop()
-        wiring.stop()
+        wiring.close()
         shizukuController.unregisterListeners()
         shizukuController.unbindUserService()
         super.onDestroy()
