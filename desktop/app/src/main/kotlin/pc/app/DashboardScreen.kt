@@ -69,11 +69,11 @@ fun DashboardScreen(
         ) {
             Column {
                 Text(
-                    text = "戰情室遙測儀表板",
+                    text = DesktopStrings.s("nav_dashboard"),
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
-                    text = "已追蹤裝置：${cards.size} 台（線上 ${cards.count { it.online }} 台）",
+                    text = DesktopStrings.s("subtitle_dashboard"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -95,7 +95,7 @@ fun DashboardScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "尚無裝置遙測資料。請於 Android Agent 連線後，儀表板將於 1 秒內自動刷新。",
+                    text = DesktopStrings.s("dashboard_empty"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

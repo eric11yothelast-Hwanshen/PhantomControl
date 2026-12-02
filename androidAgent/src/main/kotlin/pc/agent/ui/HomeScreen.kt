@@ -1,5 +1,6 @@
 package pc.agent.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,21 +30,47 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import pc.agent.AgentConnectionConfig
+import pc.agent.AppLanguageMode
 import pc.agent.ConnectionDiagnostics
+import pc.agent.ConnectionErrorKind
 import pc.agent.ConnectionState
 import pc.agent.DiscoveryState
-import pc.agent.MdnsDiscoveryController
+import pc.agent.QrFeedbackState
+import pc.agent.R
 import pc.agent.ShizukuStatus
 import pc.agent.WifiNetworkStatus
 
 /**
- * 幻控 Android Agent 深色主畫面：
- * - 三段 Shizuku 狀態引導（未安裝／未啟動／已授權就緒）
- * - Server 即時連線狀態與連線診斷（Wi-Fi、同網段檢查、錯誤分流與修復引導）
- * - 連線設定區（掃描 QR 快速配對、自動搜尋電腦、手動輸入 Host/Port/Token）
+ * 將連線錯誤代碼映射至 Android 字串資源 ID（供 UI 層渲染與單元測試驗證完整性）。
+ */
+object DiagnosisStringMapper {
+    @StringRes
+    fun summaryRes(kind: ConnectionErrorKind): Int = when (kind) {
+        ConnectionErrorKind.INVALID_TOKEN -> R.string.diag_invalid_token_summary
+        ConnectionErrorKind.SERVER_NOT_RUNNING -> R.string.diag_server_not_running_summary
+        ConnectionErrorKind.FIREWALL_BLOCKED -> R.string.diag_firewall_blocked_summary
+        ConnectionErrorKind.NETWORK_OFFLINE -> R.string.diag_network_offline_summary
+        ConnectionErrorKind.WRONG_IP -> R.string.diag_wrong_ip_summary
+        ConnectionErrorKind.UNKNOWN -> R.string.diag_unknown_summary
+    }
+
+    @StringRes
+    fun fixRes(kind: ConnectionErrorKind): Int = when (kind) {
+        ConnectionErrorKind.INVALID_TOKEN -> R.string.diag_invalid_token_fix
+        ConnectionErrorKind.SERVER_NOT_RUNNING -> R.string.diag_server_not_running_fix
+        ConnectionErrorKind.FIREWALL_BLOCKED -> R.string.diag_firewall_blocked_fix
+        ConnectionErrorKind.NETWORK_OFFLINE -> R.string.diag_network_offline_fix
+        ConnectionErrorKind.WRONG_IP -> R.string.diag_wrong_ip_fix
+        ConnectionErrorKind.UNKNOWN -> R.string.diag_unknown_fix
+    }
+}
+
+/**
+ * 幻控 Android Agent 主畫面（全面走 i18n 字串資源層）。
  */
 @Composable
 fun PhantomAgentApp(
@@ -50,10 +78,11 @@ fun PhantomAgentApp(
     shizukuStatus: ShizukuStatus,
     connectionState: ConnectionState,
     savedConfig: AgentConnectionConfig,
+    languageMode: AppLanguageMode = AppLanguageMode.SYSTEM,
     wifiStatus: WifiNetworkStatus = WifiNetworkStatus(),
     discoveryState: DiscoveryState = DiscoveryState.Idle,
-    qrFeedback: String? = null,
-    cameraPermissionDenied: Boolean = false,
+    qrFeedback: QrFeedbackState = QrFeedbackState.None,
+    onSelectLanguage: (AppLanguageMode) -> Unit = {},
     onInstallShizuku: () -> Unit,
     onStartOrAuthorizeShizuku: () -> Unit,
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
@@ -74,10 +103,11 @@ fun PhantomAgentApp(
                 shizukuStatus = shizukuStatus,
                 connectionState = connectionState,
                 savedConfig = savedConfig,
+                languageMode = languageMode,
                 wifiStatus = wifiStatus,
                 discoveryState = discoveryState,
                 qrFeedback = qrFeedback,
-                cameraPermissionDenied = cameraPermissionDenied,
+                onSelectLanguage = onSelectLanguage,
                 onInstallShizuku = onInstallShizuku,
                 onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
                 onSaveAndConnect = onSaveAndConnect,
@@ -98,10 +128,11 @@ fun HomeScreen(
     shizukuStatus: ShizukuStatus,
     connectionState: ConnectionState,
     savedConfig: AgentConnectionConfig,
+    languageMode: AppLanguageMode = AppLanguageMode.SYSTEM,
     wifiStatus: WifiNetworkStatus = WifiNetworkStatus(),
     discoveryState: DiscoveryState = DiscoveryState.Idle,
-    qrFeedback: String? = null,
-    cameraPermissionDenied: Boolean = false,
+    qrFeedback: QrFeedbackState = QrFeedbackState.None,
+    onSelectLanguage: (AppLanguageMode) -> Unit = {},
     onInstallShizuku: () -> Unit,
     onStartOrAuthorizeShizuku: () -> Unit,
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
@@ -112,6 +143,8 @@ fun HomeScreen(
     onStopDiscovery: () -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit = {},
 ) {
+    val resolvedDeviceId = deviceId.ifBlank { stringResource(R.string.home_loading) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -120,14 +153,32 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "幻控 PhantomControl Agent",
+            text = stringResource(R.string.app_name),
             style = MaterialTheme.typography.headlineSmall,
         )
         Text(
-            text = "裝置 ID：$deviceId",
+            text = stringResource(R.string.home_device_id, resolvedDeviceId),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = languageMode == AppLanguageMode.SYSTEM,
+                onClick = { onSelectLanguage(AppLanguageMode.SYSTEM) },
+                label = { Text(stringResource(R.string.lang_system)) },
+            )
+            FilterChip(
+                selected = languageMode == AppLanguageMode.ZH_TW,
+                onClick = { onSelectLanguage(AppLanguageMode.ZH_TW) },
+                label = { Text(stringResource(R.string.lang_zh_tw)) },
+            )
+            FilterChip(
+                selected = languageMode == AppLanguageMode.EN,
+                onClick = { onSelectLanguage(AppLanguageMode.EN) },
+                label = { Text(stringResource(R.string.lang_en)) },
+            )
+        }
 
         ShizukuStatusCard(
             status = shizukuStatus,
@@ -139,6 +190,7 @@ fun HomeScreen(
             state = connectionState,
             serverName = savedConfig.serverName,
             targetHost = savedConfig.host,
+            targetPort = savedConfig.port,
             wifiStatus = wifiStatus,
             onDisconnect = onDisconnect,
         )
@@ -147,7 +199,6 @@ fun HomeScreen(
             initialConfig = savedConfig,
             discoveryState = discoveryState,
             qrFeedback = qrFeedback,
-            cameraPermissionDenied = cameraPermissionDenied,
             onScanQr = onScanQr,
             onOpenAppSettings = onOpenAppSettings,
             onStartDiscovery = onStartDiscovery,
@@ -160,14 +211,16 @@ fun HomeScreen(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("跨端 KeyMapper（藍牙鍵／音量鍵）", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "藍牙耳機媒體鍵預設免無障礙即可運作（若其他媒體 App 正在播放，系統會優先交給該 App）。" +
-                        "如需「音量上＋音量下」組合鍵，可選擇性開啟極輕量無障礙服務（僅攔截按鍵，不讀取畫面）。",
+                    text = stringResource(R.string.keymapper_card_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.keymapper_card_desc),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedButton(onClick = onOpenAccessibilitySettings) {
-                    Text("開啟無障礙設定（可選）")
+                    Text(stringResource(R.string.btn_open_accessibility))
                 }
             }
         }
@@ -188,25 +241,28 @@ private fun ShizukuStatusCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(text = "Shizuku 高權限服務", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(R.string.shizuku_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
             when (status) {
                 ShizukuStatus.NOT_INSTALLED -> {
-                    Text(text = "狀態：尚未安裝 Shizuku。請先安裝 Shizuku 以啟用系統級控制。")
+                    Text(text = stringResource(R.string.shizuku_not_installed))
                     Button(onClick = onInstallShizuku) {
-                        Text(text = "前往安裝 Shizuku")
+                        Text(text = stringResource(R.string.shizuku_install_btn))
                     }
                 }
 
                 ShizukuStatus.NOT_RUNNING -> {
-                    Text(text = "狀態：Shizuku 尚未啟動或尚未授權。請啟動服務並授予權限。")
+                    Text(text = stringResource(R.string.shizuku_not_running))
                     Button(onClick = onStartOrAuthorizeShizuku) {
-                        Text(text = "啟動／授權 Shizuku")
+                        Text(text = stringResource(R.string.shizuku_authorize_btn))
                     }
                 }
 
                 ShizukuStatus.READY -> {
                     Text(
-                        text = "狀態：已授權並就緒（UID 2000 UserService 可用）",
+                        text = stringResource(R.string.shizuku_ready),
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -220,24 +276,44 @@ private fun ConnectionStatusCard(
     state: ConnectionState,
     serverName: String,
     targetHost: String,
+    targetPort: Int,
     wifiStatus: WifiNetworkStatus,
     onDisconnect: () -> Unit,
 ) {
-    val connectedTitle = if (serverName.isNotBlank()) "已連線至 $serverName" else "已連線"
-    val label = when (state) {
-        is ConnectionState.Disconnected -> "未連線"
-        is ConnectionState.Connecting -> "正在連線至桌面伺服器…"
-        is ConnectionState.Authenticating -> "正在進行 Token 驗證…"
-        is ConnectionState.Connected -> "$connectedTitle（Server ${state.serverVersion ?: "未知"}，心跳 ${state.heartbeatMs}ms）"
-        is ConnectionState.AuthFailed -> "驗證失敗：${state.diagnosis?.summary ?: state.reason}"
-        is ConnectionState.Reconnecting -> "重連中（第 ${state.attempt} 次，${state.nextDelayMs / 1000}s 後重試）"
-    }
-
+    val unknownVer = stringResource(R.string.conn_status_unknown_ver)
     val diagnosis = when (state) {
         is ConnectionState.AuthFailed -> state.diagnosis
         is ConnectionState.Reconnecting -> state.diagnosis
         else -> null
     }
+    val diagSummary = diagnosis?.let { stringResource(DiagnosisStringMapper.summaryRes(it.kind)) }
+    val diagFix = diagnosis?.let { stringResource(DiagnosisStringMapper.fixRes(it.kind), targetPort) }
+
+    val label = when (state) {
+        is ConnectionState.Disconnected -> stringResource(R.string.conn_status_disconnected)
+        is ConnectionState.Connecting -> stringResource(R.string.conn_status_connecting)
+        is ConnectionState.Authenticating -> stringResource(R.string.conn_status_authenticating)
+        is ConnectionState.Connected -> {
+            val ver = state.serverVersion ?: unknownVer
+            if (serverName.isNotBlank()) {
+                stringResource(R.string.conn_status_connected_named, serverName, ver, state.heartbeatMs)
+            } else {
+                stringResource(R.string.conn_status_connected, ver, state.heartbeatMs)
+            }
+        }
+
+        is ConnectionState.AuthFailed -> stringResource(
+            R.string.conn_status_auth_failed,
+            diagSummary ?: state.reason,
+        )
+
+        is ConnectionState.Reconnecting -> stringResource(
+            R.string.conn_status_reconnecting,
+            state.attempt,
+            state.nextDelayMs / 1000,
+        )
+    }
+
     val sameSubnet = ConnectionDiagnostics.isSameLanSubnet(wifiStatus.localIpv4, targetHost)
 
     Card(
@@ -248,7 +324,10 @@ private fun ConnectionStatusCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(text = "桌面伺服器連線", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(R.string.conn_card_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Text(
                 text = label,
                 color = when (state) {
@@ -260,15 +339,16 @@ private fun ConnectionStatusCard(
 
             if (wifiStatus.isNetworkLost) {
                 Text(
-                    text = "Wi-Fi 斷線，等網路回來會自動重連",
+                    text = stringResource(R.string.conn_wifi_lost),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             } else {
                 val wifiText = if (wifiStatus.isWifiConnected) {
-                    "Wi-Fi 已連線（手機 IP：${wifiStatus.localIpv4 ?: "取得中"}）"
+                    val ipText = wifiStatus.localIpv4 ?: stringResource(R.string.conn_wifi_ip_pending)
+                    stringResource(R.string.conn_wifi_connected, ipText)
                 } else {
-                    "目前未連上 Wi-Fi（請確認手機與電腦在同一個區域網路）"
+                    stringResource(R.string.conn_wifi_disconnected)
                 }
                 Text(
                     text = wifiText,
@@ -279,21 +359,25 @@ private fun ConnectionStatusCard(
 
             if (sameSubnet == false && state !is ConnectionState.Connected) {
                 Text(
-                    text = "提醒：手機 IP（${wifiStatus.localIpv4}）與目標電腦（$targetHost）似乎不在同一個 Wi-Fi 網段。",
+                    text = stringResource(
+                        R.string.conn_subnet_mismatch,
+                        wifiStatus.localIpv4.orEmpty(),
+                        targetHost,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
 
-            if (diagnosis != null) {
+            if (diagSummary != null && diagFix != null) {
                 HorizontalDivider()
                 Text(
-                    text = "原因：${diagnosis.summary}",
+                    text = stringResource(R.string.conn_diag_reason, diagSummary),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
                 Text(
-                    text = "怎麼修：${diagnosis.howToFix}",
+                    text = stringResource(R.string.conn_diag_fix, diagFix),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -301,7 +385,7 @@ private fun ConnectionStatusCard(
 
             if (state !is ConnectionState.Disconnected) {
                 OutlinedButton(onClick = onDisconnect) {
-                    Text(text = "中斷連線")
+                    Text(text = stringResource(R.string.term_disconnect))
                 }
             }
         }
@@ -312,8 +396,7 @@ private fun ConnectionStatusCard(
 fun SettingsSection(
     initialConfig: AgentConnectionConfig,
     discoveryState: DiscoveryState = DiscoveryState.Idle,
-    qrFeedback: String? = null,
-    cameraPermissionDenied: Boolean = false,
+    qrFeedback: QrFeedbackState = QrFeedbackState.None,
     onScanQr: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onStartDiscovery: () -> Unit = {},
@@ -325,6 +408,19 @@ fun SettingsSection(
     var token by remember(initialConfig.authToken) { mutableStateOf(initialConfig.authToken) }
     var serverName by remember(initialConfig.serverName) { mutableStateOf(initialConfig.serverName) }
 
+    val qrFeedbackText = when (qrFeedback) {
+        QrFeedbackState.None -> null
+        QrFeedbackState.InvalidQr -> stringResource(R.string.qr_err_invalid)
+        is QrFeedbackState.VersionMismatch -> stringResource(
+            R.string.qr_err_version_mismatch,
+            qrFeedback.foundVersion,
+            qrFeedback.expectedVersion,
+        )
+
+        QrFeedbackState.CameraPermissionDenied -> stringResource(R.string.qr_err_camera_denied)
+        QrFeedbackState.ScannerUnavailable -> stringResource(R.string.qr_err_camera_unavailable)
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -333,7 +429,10 @@ fun SettingsSection(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = "連線設定", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(R.string.settings_conn_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -343,26 +442,30 @@ fun SettingsSection(
                     onClick = onScanQr,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("掃描 QR 快速配對")
+                    Text(stringResource(R.string.btn_scan_qr))
                 }
                 val isSearching = discoveryState is DiscoveryState.Searching
                 OutlinedButton(
                     onClick = if (isSearching) onStopDiscovery else onStartDiscovery,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(if (isSearching) "停止搜尋" else "自動搜尋電腦")
+                    Text(
+                        stringResource(
+                            if (isSearching) R.string.btn_stop_discover else R.string.btn_discover_pc,
+                        ),
+                    )
                 }
             }
 
-            if (!qrFeedback.isNullOrBlank()) {
+            if (!qrFeedbackText.isNullOrBlank()) {
                 Text(
-                    text = qrFeedback,
+                    text = qrFeedbackText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
-                if (cameraPermissionDenied) {
+                if (qrFeedback is QrFeedbackState.CameraPermissionDenied) {
                     OutlinedButton(onClick = onOpenAppSettings) {
-                        Text("前往系統設定開啟相機權限")
+                        Text(stringResource(R.string.btn_open_app_settings))
                     }
                 }
             }
@@ -372,11 +475,9 @@ fun SettingsSection(
 
                 is DiscoveryState.Searching -> {
                     Text(
-                        text = if (discoveryState.servers.isEmpty()) {
-                            "正在搜尋同一 Wi-Fi 下的電腦…"
-                        } else {
-                            "已找到以下電腦（點選自動填入 IP 與埠號）："
-                        },
+                        text = stringResource(
+                            if (discoveryState.servers.isEmpty()) R.string.mdns_searching else R.string.mdns_found_hint,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -389,14 +490,14 @@ fun SettingsSection(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("${srv.displayName}（${srv.host}:${srv.port}）")
+                            Text("${srv.displayName} (${srv.host}:${srv.port})")
                         }
                     }
                 }
 
                 is DiscoveryState.Completed -> {
                     Text(
-                        text = "搜尋完成（點選自動填入，Token 請掃 QR 或手動貼上）：",
+                        text = stringResource(R.string.mdns_completed_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -409,14 +510,14 @@ fun SettingsSection(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("${srv.displayName}（${srv.host}:${srv.port}）")
+                            Text("${srv.displayName} (${srv.host}:${srv.port})")
                         }
                     }
                 }
 
                 is DiscoveryState.TimedOut -> {
                     Text(
-                        text = MdnsDiscoveryController.TIMEOUT_MESSAGE,
+                        text = stringResource(R.string.mdns_timeout),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -437,12 +538,12 @@ fun SettingsSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "目標電腦：$serverName",
+                        text = stringResource(R.string.label_target_pc, serverName),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     TextButton(onClick = { serverName = "" }) {
-                        Text("清除名稱")
+                        Text(stringResource(R.string.btn_clear_name))
                     }
                 }
             }
@@ -450,7 +551,7 @@ fun SettingsSection(
             OutlinedTextField(
                 value = host,
                 onValueChange = { host = it },
-                label = { Text("Server Host（LAN / Tailscale IP）") },
+                label = { Text(stringResource(R.string.field_server_host)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -458,7 +559,7 @@ fun SettingsSection(
             OutlinedTextField(
                 value = portText,
                 onValueChange = { portText = it.filter { ch -> ch.isDigit() } },
-                label = { Text("埠位（預設 48071）") },
+                label = { Text(stringResource(R.string.field_server_port)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
@@ -467,7 +568,7 @@ fun SettingsSection(
             OutlinedTextField(
                 value = token,
                 onValueChange = { token = it },
-                label = { Text("驗證 Token（請貼上桌面端顯示的 Token）") },
+                label = { Text(stringResource(R.string.field_auth_token)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -487,7 +588,7 @@ fun SettingsSection(
                     enabled = candidate.isReady,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(text = "儲存並連線")
+                    Text(text = stringResource(R.string.btn_save_and_connect))
                 }
             }
         }
