@@ -20,6 +20,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import pc.shared.protocol.AgentHello
 import pc.shared.protocol.AgentPong
+import pc.shared.protocol.CmdChunk
+import pc.shared.protocol.CmdChunkEnd
 import pc.shared.protocol.CmdErrorDetail
 import pc.shared.protocol.CmdRequest
 import pc.shared.protocol.CmdResult
@@ -148,6 +150,8 @@ class PcWiring(
             ),
         )
     },
+    private val onChunk: (CmdChunk) -> Unit = {},
+    private val onChunkEnd: (CmdChunkEnd) -> Unit = {},
 ) {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -306,6 +310,10 @@ class PcWiring(
                             session.sendText(EnvelopeCodec.encode(result))
                         }
                     }
+
+                    is CmdChunk -> onChunk(msg)
+
+                    is CmdChunkEnd -> onChunkEnd(msg)
 
                     is PcError -> {
                         if (msg.code == ErrorCodes.AUTH_DENIED) {

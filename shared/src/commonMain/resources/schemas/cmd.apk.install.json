@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.apk.install.json",
+  "title": "apk.install / app.clearCache / display.set schemas",
+  "type": "object",
+  "properties": {
+    "apk.install.args": {
+      "type": "object",
+      "required": ["streamId", "fileName"],
+      "properties": {
+        "streamId": { "type": "string" },
+        "fileName": { "type": "string" }
+      }
+    },
+    "apk.install.data": {
+      "type": "object",
+      "required": ["session"],
+      "properties": {
+        "session": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "app.clearCache.data": {
+      "type": "object",
+      "properties": {
+        "freedBytes": { "type": "integer" },
+        "note": { "type": "string" }
+      }
+    },
+    "display.set.args": {
+      "type": "object",
+      "properties": {
+        "size": { "type": "string" },
+        "density": { "type": "integer" },
+        "refreshRate": { "type": "number" },
+        "restore": { "type": "boolean" }
+      }
+    },
+    "display.set.data": {
+      "type": "object",
+      "required": ["snapshot"],
+      "properties": {
+        "snapshot": {
+          "type": "object",
+          "properties": {
+            "size": { "type": "string" },
+            "density": { "type": "integer" },
+            "refreshRate": { "type": "number" }
+          }
+        }
+      }
+    }
+  }
+}
