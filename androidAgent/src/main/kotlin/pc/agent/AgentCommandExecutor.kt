@@ -36,6 +36,9 @@ import pc.shared.protocol.NetworkSetModeResult
 import pc.shared.protocol.ProcSnapshotArgs
 import pc.shared.protocol.ProcSnapshotResult
 import pc.shared.protocol.ShellExecArgs
+import pc.shared.protocol.UiHierarchyArgs
+import pc.shared.protocol.UiHierarchyResult
+import pc.shared.protocol.UiHierarchyXmlParser
 import java.util.UUID
 
 /**
@@ -91,6 +94,7 @@ class AgentCommandExecutor(
         CommandRegistry.CLIPBOARD_GET -> handleClipboardGet(request, deviceId)
         CommandRegistry.CLIPBOARD_SET_LISTENER -> handleClipboardSetListener(request, deviceId)
         CommandRegistry.GRAYSCALE_SET -> handleGrayscaleSet(request, deviceId)
+        CommandRegistry.UI_HIERARCHY -> handleUiHierarchy(request, deviceId)
         else -> errorResult(
             request = request,
             deviceId = deviceId,
@@ -343,7 +347,12 @@ class AgentCommandExecutor(
 
         val apkFile = assembly.file
         try {
-            val res = execShell("pm install -r -g -t ${apkFile.absolutePath}", request.timeoutMs.coerceAtLeast(60_000))
+            val installCmd = if (args.grantPermissions) {
+                "pm install -r -g -t ${apkFile.absolutePath}"
+            } else {
+                "pm install -r -t ${apkFile.absolutePath}"
+            }
+            val res = execShell(installCmd, request.timeoutMs.coerceAtLeast(60_000))
             val (installed, sessionOrErr) = StreamAssembler.parsePmInstallOutput(res.stdout, res.stderr, res.exitCode)
             val data = EnvelopeCodec.json.encodeToJsonElement(
                 ApkInstallResult(session = sessionOrErr, message = res.stdout.trim()),
@@ -551,6 +560,43 @@ class AgentCommandExecutor(
         }
     }
 
+    private suspend fun handleUiHierarchy(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            if (request.args.isEmpty()) {
+                UiHierarchyArgs()
+            } else {
+                EnvelopeCodec.json.decodeFromJsonElement<UiHierarchyArgs>(request.args)
+            }
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "ui.hierarchy 參數錯誤：${e.message}")
+        }
+        val format = args.format.lowercase()
+        if (format != "xml" && format != "json") {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "不支援的格式：${args.format}（僅支援 xml 或 json）")
+        }
+
+        // 鐵律①：一律經由 AIDL execShell 執行 uiautomator dump 與 cat
+        val dumpRes = execShell("uiautomator dump $UI_DUMP_PATH", request.timeoutMs.coerceAtLeast(15_000))
+        if (dumpRes.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, dumpRes)
+        }
+        val catRes = execShell("cat $UI_DUMP_PATH", request.timeoutMs)
+        if (catRes.exitCode != 0) {
+            return shellToCmdResult(request, deviceId, catRes)
+        }
+        val xml = catRes.stdout
+        val resultModel = if (format == "xml") {
+            UiHierarchyResult(format = "xml", xml = xml)
+        } else {
+            val tree = runCatching { UiHierarchyXmlParser.parseToJson(xml) }.getOrElse { e ->
+                return errorResult(request, deviceId, ErrorCodes.SHELL_FAILED, "UI 階層 XML 解析失敗：${e.message}")
+            }
+            UiHierarchyResult(format = "json", json = tree)
+        }
+        val data = EnvelopeCodec.json.encodeToJsonElement(resultModel).jsonObject
+        return okResult(request, deviceId, catRes.exitCode, catRes.stdout, catRes.stderr, data)
+    }
+
     private fun shellToCmdResult(request: CmdRequest, deviceId: String, shellResult: ShellResult): CmdResult {
         if (shellResult.timedOut) {
             return CmdResult(
@@ -643,5 +689,6 @@ class AgentCommandExecutor(
         private val APPOP_NAME_REGEX = Regex("^[A-Z0-9_]+$")
         private val ALLOWED_APPOP_MODES = setOf("allow", "ignore", "deny", "default", "foreground")
         private val WM_SIZE_REGEX = Regex("^\\d{3,5}x\\d{3,5}$")
+        private const val UI_DUMP_PATH = "/sdcard/window_dump.xml"
     }
 }

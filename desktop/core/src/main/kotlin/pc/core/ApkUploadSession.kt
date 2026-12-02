@@ -48,6 +48,7 @@ class ApkUploadSession(
     suspend fun uploadAndInstall(
         deviceId: String,
         apkFile: File,
+        grantPermissions: Boolean = true,
         installTimeoutMs: Int = DEFAULT_INSTALL_TIMEOUT_MS,
         onProgress: (ApkUploadProgress) -> Unit = {},
     ): Pair<CmdResult, ApkInstallResult?> {
@@ -139,7 +140,7 @@ class ApkUploadSession(
         )
 
         val args = EnvelopeCodec.json.encodeToJsonElement(
-            ApkInstallArgs(streamId = streamId, fileName = apkFile.name),
+            ApkInstallArgs(streamId = streamId, fileName = apkFile.name, grantPermissions = grantPermissions),
         ).jsonObject
         val result = commandRouter.dispatch(
             deviceId = deviceId,

@@ -9,7 +9,8 @@
       "required": ["streamId", "fileName"],
       "properties": {
         "streamId": { "type": "string" },
-        "fileName": { "type": "string" }
+        "fileName": { "type": "string" },
+        "grantPermissions": { "type": "boolean", "default": true }
       }
     },
     "apk.install.data": {
