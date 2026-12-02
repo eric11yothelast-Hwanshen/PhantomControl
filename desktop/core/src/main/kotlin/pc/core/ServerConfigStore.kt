@@ -17,6 +17,8 @@ data class ServerConfig(
     val listenHost: String = DEFAULT_LISTEN_HOST,
     /** 本機控制 HTTP `/api/...` 僅綁定 loopback，避免外部網段呼叫 */
     val apiListenHost: String = DEFAULT_API_LISTEN_HOST,
+    /** scrcpy 執行檔路徑（空字串表示取系統 PATH 上之 `scrcpy`；不自動下載） */
+    val scrcpyPath: String = "",
 ) {
     companion object {
         const val DEFAULT_PORT: Int = 48071

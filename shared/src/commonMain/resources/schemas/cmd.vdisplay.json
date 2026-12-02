@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.vdisplay.json",
+  "title": "vdisplay.create / vdisplay.destroy schemas (desktop-local)",
+  "type": "object",
+  "properties": {
+    "vdisplay.create.args": {
+      "type": "object",
+      "required": ["packageName"],
+      "properties": {
+        "width": { "type": "integer", "default": 1920, "minimum": 320, "maximum": 7680 },
+        "height": { "type": "integer", "default": 1080, "minimum": 320, "maximum": 4320 },
+        "dpi": { "type": "integer", "default": 320, "minimum": 72, "maximum": 1200 },
+        "packageName": { "type": "string", "pattern": "^[a-zA-Z0-9._]+$" },
+        "videoCodec": { "type": "string", "enum": ["h264", "h265", "av1"], "default": "h265" },
+        "adbSerial": { "type": "string" }
+      }
+    },
+    "vdisplay.create.data": {
+      "type": "object",
+      "required": ["displayId", "state"],
+      "properties": {
+        "displayId": { "type": "string" },
+        "state": { "type": "string" }
+      }
+    },
+    "vdisplay.destroy.args": {
+      "type": "object",
+      "required": ["displayId"],
+      "properties": {
+        "displayId": { "type": "string" }
+      }
+    }
+  }
+}
