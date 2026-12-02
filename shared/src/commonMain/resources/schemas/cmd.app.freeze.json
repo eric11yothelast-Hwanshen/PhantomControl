@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pc/cmd.app.freeze.json",
+  "title": "app.freeze / app.unfreeze args & result",
+  "type": "object",
+  "properties": {
+    "args": {
+      "type": "object",
+      "required": ["packageName"],
+      "properties": {
+        "packageName": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "data": {
+      "type": "object"
+    }
+  }
+}

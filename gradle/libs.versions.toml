@@ -16,6 +16,7 @@ androidxDataStore = "1.1.7"
 androidxActivityCompose = "1.10.1"
 androidxWindow = "1.4.0"
 androidxAnnotation = "1.9.1"
+jna = "5.19.1"
 
 [libraries]
 # Kotlinx
@@ -56,6 +57,10 @@ hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", vers
 
 # CLI
 clikt = { module = "com.github.ajalt.clikt:clikt", version.ref = "clikt" }
+
+# Desktop Windows Native (JNA)
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

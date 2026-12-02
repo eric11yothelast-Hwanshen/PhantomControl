@@ -177,8 +177,8 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | `app.clearCache` | { packageName } | { freedBytes } | P2-05 |
 | `appops.set` | { packageName, op, mode } | {} | P2-04 |
 | `app.freeze` / `app.unfreeze` | { packageName } | {} | P2-03 |
-| `network.setMode` | { preferred: "4g" 或 "auto" } | { applied, actualGen } | P2-03 |
-| `dnd.enable` / `dnd.disable` | {} | {} | P2-03 |
+| `network.setMode` | { preferred: "4g" 或 "auto" } | { applied, actualGen, snapshotValue? } | P2-03 |
+| `dnd.enable` / `dnd.disable` | {} | { previousMode? } | P2-03 |
 | `display.set` | { size?, density?, refreshRate? } | { snapshot } | P2-05 |
 | `logcat.subscribe` / `logcat.unsubscribe` | { filter?, level? } | { subscriptionId } | P2-06 |
 | `clipboard.get` / `clipboard.set` | {} / { text } | { text } | P2-07 |
