@@ -202,7 +202,8 @@ Server 產生 correlationId（request 的 msgId），Agent 回傳的 cmd.result 
 | --- | --- | --- |
 | `event.logcat` | { subscriptionId, level, tag, line } | 訂閱中有新日誌 |
 | `event.clipboardChanged` | { text, deviceTs } | 手機剪貼簿變更 |
-| `event.keyEvent` | { source: "media" 或 "volume", combo, ts } | KeyMapper 攔截到觸發鍵 |
+| `event.keyEvent` | { source: "media" 或 "volume", combo, ts } | KeyMapper 攔截到觸發鍵（舊版相容） |
+| `event.keyPressed` | { keyCode, comboId?, deviceTs } | KeyMapper 攔截到藍牙媒體鍵或音量組合鍵 |
 
 事件無 replyTo；Server 端事件匯流排分發給 GUI/MCP 環形緩衝。
 

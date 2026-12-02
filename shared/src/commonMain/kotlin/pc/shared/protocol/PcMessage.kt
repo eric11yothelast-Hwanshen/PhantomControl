@@ -21,6 +21,7 @@ object MessageTypes {
     const val EVENT_LOGCAT = "event.logcat"
     const val EVENT_CLIPBOARD_CHANGED = "event.clipboardChanged"
     const val EVENT_KEY_EVENT = "event.keyEvent"
+    const val EVENT_KEY_PRESSED = "event.keyPressed"
     const val ERROR = "error"
 
     /** type 字串與 PcMessage 子類別雙向對照表 */
@@ -37,6 +38,7 @@ object MessageTypes {
         EVENT_LOGCAT to EventLogcat::class,
         EVENT_CLIPBOARD_CHANGED to EventClipboardChanged::class,
         EVENT_KEY_EVENT to EventKeyEvent::class,
+        EVENT_KEY_PRESSED to EventKeyPressed::class,
         ERROR to PcError::class,
     )
 
@@ -330,6 +332,22 @@ data class EventKeyEvent(
     override val v: Int = PROTOCOL_VERSION,
 ) : PcMessage {
     override val type: String = MessageTypes.EVENT_KEY_EVENT
+}
+
+/**
+ * 裝置主動推送的按鍵／組合鍵事件（P3-03 KeyMapper）。
+ */
+data class EventKeyPressed(
+    override val msgId: String,
+    override val deviceId: String,
+    override val ts: Long,
+    val keyCode: String,
+    val comboId: String? = null,
+    val deviceTs: Long,
+    override val replyTo: String? = null,
+    override val v: Int = PROTOCOL_VERSION,
+) : PcMessage {
+    override val type: String = MessageTypes.EVENT_KEY_PRESSED
 }
 
 /**

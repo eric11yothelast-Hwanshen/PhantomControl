@@ -11,7 +11,7 @@ const val PROTOCOL_VERSION: Int = 1
 /**
  * 命令註冊表版本（向後相容新增命令/欄位時遞增）。
  */
-const val PROTOCOL_REGISTRY_VERSION: Int = 9
+const val PROTOCOL_REGISTRY_VERSION: Int = 10
 
 /**
  * 所有協議錯誤碼常數（對應 docs/PROTOCOL.md §9）。
@@ -112,6 +112,12 @@ object CommandRegistry {
     /** 刪除 /sdcard/Android/data 或 /obb 內指定項目（禁止 rm -rf） */
     const val FILES_DELETE = "files.delete"
 
+    /** 綁定跨端按鍵巨集 */
+    const val KEYMAPPER_BIND = "keymapper.bind"
+
+    /** 遠端模擬安全按鍵輸入（僅允許安全鍵白名單，KEYCODE_POWER 預設禁用） */
+    const val INPUT_KEY = "input.key"
+
     /** 本版本支援的已註冊命令集合 */
     val REGISTERED_COMMANDS: Set<String> = setOf(
         SHELL_EXEC,
@@ -138,6 +144,8 @@ object CommandRegistry {
         FILES_GET,
         FILES_PUT,
         FILES_DELETE,
+        KEYMAPPER_BIND,
+        INPUT_KEY,
     )
 
     /** 預設命令逾時時間（毫秒） */
@@ -457,3 +465,52 @@ data class FilesDeleteResult(
     val deleted: Boolean,
     val items: List<String> = emptyList(),
 )
+
+/**
+ * `keymapper.bind` 命令 args 模型。
+ */
+@Serializable
+data class KeyMapperBindArgs(
+    val keyCombo: String,
+    val action: String,
+)
+
+/**
+ * `keymapper.bind` 命令回傳 data 模型。
+ */
+@Serializable
+data class KeyMapperBindResult(
+    val bindingId: String,
+)
+
+/**
+ * `input.key` 命令 args 模型（僅接受 [SafeKeyCodes] 白名單鍵碼）。
+ */
+@Serializable
+data class InputKeyArgs(
+    val keyCode: String,
+    val longPress: Boolean = false,
+)
+
+/**
+ * `input.key` 安全鍵白名單（鐵律⑤：`KEYCODE_POWER` 預設不在白名單內）。
+ */
+object SafeKeyCodes {
+    val ALLOWED_NAME_TO_CODE: Map<String, Int> = mapOf(
+        "KEYCODE_VOLUME_UP" to 24,
+        "KEYCODE_VOLUME_DOWN" to 25,
+        "KEYCODE_VOLUME_MUTE" to 164,
+        "KEYCODE_BACK" to 4,
+        "KEYCODE_HOME" to 3,
+        "KEYCODE_MEDIA_PLAY_PAUSE" to 85,
+        "KEYCODE_MEDIA_NEXT" to 87,
+        "KEYCODE_MEDIA_PREVIOUS" to 88,
+        "KEYCODE_MEDIA_PLAY" to 126,
+        "KEYCODE_MEDIA_PAUSE" to 127,
+        "KEYCODE_MEDIA_STOP" to 86,
+    )
+
+    fun resolveKeyCodeInt(keyCode: String): Int? = ALLOWED_NAME_TO_CODE[keyCode.trim().uppercase()]
+
+    fun isAllowed(keyCode: String): Boolean = resolveKeyCodeInt(keyCode) != null
+}

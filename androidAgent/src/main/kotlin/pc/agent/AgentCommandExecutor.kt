@@ -37,6 +37,9 @@ import pc.shared.protocol.FilesListResult
 import pc.shared.protocol.FilesPathArgs
 import pc.shared.protocol.FilesPutArgs
 import pc.shared.protocol.GrayscaleSetArgs
+import pc.shared.protocol.InputKeyArgs
+import pc.shared.protocol.KeyMapperBindArgs
+import pc.shared.protocol.KeyMapperBindResult
 import pc.shared.protocol.LogcatSubscribeArgs
 import pc.shared.protocol.LogcatSubscribeResult
 import pc.shared.protocol.LogcatUnsubscribeArgs
@@ -45,6 +48,7 @@ import pc.shared.protocol.NetworkSetModeResult
 import pc.shared.protocol.PcMessage
 import pc.shared.protocol.ProcSnapshotArgs
 import pc.shared.protocol.ProcSnapshotResult
+import pc.shared.protocol.SafeKeyCodes
 import pc.shared.protocol.ShellExecArgs
 import pc.shared.protocol.UiHierarchyArgs
 import pc.shared.protocol.UiHierarchyResult
@@ -117,6 +121,8 @@ class AgentCommandExecutor(
         CommandRegistry.FILES_GET -> handleFilesGet(request, deviceId)
         CommandRegistry.FILES_PUT -> handleFilesPut(request, deviceId)
         CommandRegistry.FILES_DELETE -> handleFilesDelete(request, deviceId)
+        CommandRegistry.KEYMAPPER_BIND -> handleKeyMapperBind(request, deviceId)
+        CommandRegistry.INPUT_KEY -> handleInputKey(request, deviceId)
         else -> errorResult(
             request = request,
             deviceId = deviceId,
@@ -806,6 +812,49 @@ class AgentCommandExecutor(
             FilesDeleteResult(path = safePath, deleted = true, items = items),
         ).jsonObject
         return okResult(request, deviceId, delRes.exitCode, delRes.stdout, delRes.stderr, result)
+    }
+
+    private fun handleKeyMapperBind(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<KeyMapperBindArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "keymapper.bind 參數錯誤：${e.message}")
+        }
+        if (args.keyCombo.isBlank() || args.action.isBlank()) {
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "keyCombo 與 action 不得為空")
+        }
+        val bindingId = "km-${idGenerator()}"
+        val data = EnvelopeCodec.json.encodeToJsonElement(
+            KeyMapperBindResult(bindingId = bindingId),
+        ).jsonObject
+        return okResult(request, deviceId, data = data)
+    }
+
+    private suspend fun handleInputKey(request: CmdRequest, deviceId: String): CmdResult {
+        val args = runCatching {
+            EnvelopeCodec.json.decodeFromJsonElement<InputKeyArgs>(request.args)
+        }.getOrElse { e ->
+            return errorResult(request, deviceId, ErrorCodes.PROTOCOL_VIOLATION, "input.key 參數錯誤：${e.message}")
+        }
+        // 鐵律⑤：僅接受安全鍵白名單，KEYCODE_POWER 預設禁用
+        val codeInt = SafeKeyCodes.resolveKeyCodeInt(args.keyCode)
+            ?: return errorResult(
+                request = request,
+                deviceId = deviceId,
+                code = ErrorCodes.UNSUPPORTED,
+                message = "按鍵不在安全白名單內（已攔截）：${args.keyCode}",
+            )
+        val cmd = if (args.longPress) {
+            "input keyevent --longpress $codeInt"
+        } else {
+            "input keyevent $codeInt"
+        }
+        val res = execShell(cmd, request.timeoutMs)
+        return if (res.exitCode == 0) {
+            okResult(request, deviceId, res.exitCode, res.stdout, res.stderr, buildJsonObject {})
+        } else {
+            shellToCmdResult(request, deviceId, res)
+        }
     }
 
     private fun shellToCmdResult(request: CmdRequest, deviceId: String, shellResult: ShellResult): CmdResult {

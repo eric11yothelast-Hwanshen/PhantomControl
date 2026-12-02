@@ -35,6 +35,7 @@ import pc.shared.protocol.CommandRegistry
 import pc.shared.protocol.EnvelopeCodec
 import pc.shared.protocol.ErrorCodes
 import pc.shared.protocol.EventClipboardChanged
+import pc.shared.protocol.EventKeyPressed
 import pc.shared.protocol.EventLogcat
 import pc.shared.protocol.PcError
 import pc.shared.protocol.ProtocolViolationException
@@ -67,6 +68,7 @@ class PcServer(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val onCmdResult: (CmdResult) -> Unit = { commandRouter.onResult(it) },
     private val onClipboardChanged: suspend (EventClipboardChanged) -> Unit = {},
+    private val onKeyPressed: suspend (EventKeyPressed) -> Unit = {},
     private val onAgentChunk: (CmdChunk) -> Unit = {},
     private val onAgentChunkEnd: (CmdChunkEnd) -> Unit = {},
     private val dangerousCommandFilter: DangerousCommandFilter = commandRouter.dangerousCommandFilter,
@@ -418,6 +420,7 @@ class PcServer(
                             is TelemetryFrame -> telemetryStore.record(msg)
                             is EventLogcat -> logcatBuffer.record(msg)
                             is EventClipboardChanged -> onClipboardChanged(msg)
+                            is EventKeyPressed -> onKeyPressed(msg)
                             is CmdChunk -> onAgentChunk(msg)
                             is CmdChunkEnd -> onAgentChunkEnd(msg)
                             is CmdResult -> onCmdResult(msg)

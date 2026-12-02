@@ -48,6 +48,7 @@ fun PhantomAgentApp(
     onStartOrAuthorizeShizuku: () -> Unit,
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
     onDisconnect: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit = {},
 ) {
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(
@@ -63,6 +64,7 @@ fun PhantomAgentApp(
                 onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
                 onSaveAndConnect = onSaveAndConnect,
                 onDisconnect = onDisconnect,
+                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
             )
         }
     }
@@ -78,6 +80,7 @@ fun HomeScreen(
     onStartOrAuthorizeShizuku: () -> Unit,
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
     onDisconnect: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -111,6 +114,23 @@ fun HomeScreen(
             initialConfig = savedConfig,
             onSaveAndConnect = onSaveAndConnect,
         )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("跨端 KeyMapper（藍牙鍵／音量鍵）", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "藍牙耳機媒體鍵預設免無障礙即可運作（若其他媒體 App 正在播放，系統會優先交給該 App）。" +
+                        "如需「音量上＋音量下」組合鍵，可選擇性開啟極輕量無障礙服務（僅攔截按鍵，不讀取畫面）。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedButton(onClick = onOpenAccessibilitySettings) {
+                    Text("開啟無障礙設定（可選）")
+                }
+            }
+        }
     }
 }
 
