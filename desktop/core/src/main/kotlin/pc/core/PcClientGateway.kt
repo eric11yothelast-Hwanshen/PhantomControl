@@ -58,6 +58,16 @@ data class ShellApiResponse(
 }
 
 /**
+ * 本機控制 API `/api/devices/{deviceId}/apk-install` 請求 DTO（供 MCP loopback 閘道使用）。
+ */
+@Serializable
+data class ApkInstallApiRequest(
+    val apkPath: String,
+    val grantPermissions: Boolean = false,
+    val launchActivity: String? = null,
+)
+
+/**
  * CLI / 外部介面存取 `desktop:core` 的統一閘道介面（便於單元測試注入假實作）。
  */
 interface PcClientGateway {

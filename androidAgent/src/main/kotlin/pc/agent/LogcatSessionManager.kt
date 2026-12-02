@@ -212,16 +212,40 @@ class LogcatSessionManager(
         const val DEFAULT_MAX_LINES_PER_BATCH: Int = 200
         private const val MAX_QUEUE_CAPACITY: Int = 4_000
 
-        private fun defaultLogcatProcess(): ManagedLogcatProcess {
-            val process = ProcessBuilder("logcat", "-v", "time")
-                .redirectErrorStream(true)
-                .start()
+        /**
+         * 透過 Shizuku.newProcess 啟動高權限 `logcat -v time` 進程，解決一般 App 無 READ_LOGS 問題。
+         */
+        internal fun createShizukuLogcatProcess(
+            shizukuProcessInvoker: (Array<String>, Array<String>?, String?) -> Process = ::invokeShizukuNewProcess,
+        ): ManagedLogcatProcess {
+            val process = shizukuProcessInvoker(arrayOf("logcat", "-v", "time"), null, null)
             return object : ManagedLogcatProcess {
                 override val inputStream: InputStream = process.inputStream
                 override fun destroy() {
-                    process.destroyForcibly()
+                    runCatching { process.destroyForcibly() }
                 }
             }
+        }
+
+        private fun defaultLogcatProcess(): ManagedLogcatProcess = createShizukuLogcatProcess()
+
+        private fun invokeShizukuNewProcess(
+            cmd: Array<String>,
+            env: Array<String>?,
+            dir: String?,
+        ): Process {
+            val alive = runCatching { rikka.shizuku.Shizuku.pingBinder() }.getOrDefault(false)
+            if (!alive) {
+                throw IllegalStateException("Shizuku 未啟動，無法透過 Shizuku.newProcess 讀取系統 Logcat")
+            }
+            val method = rikka.shizuku.Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java,
+            )
+            method.isAccessible = true
+            return method.invoke(null, cmd, env, dir) as Process
         }
     }
 }

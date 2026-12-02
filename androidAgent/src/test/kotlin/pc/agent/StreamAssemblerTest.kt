@@ -157,7 +157,8 @@ class StreamAssemblerTest {
                 "dev",
             ).ok,
         )
-        assertTrue("wm size reset" in executed)
-        assertTrue("wm density reset" in executed)
+        assertTrue("wm size 1080x2400" in executed)
+        assertTrue("wm density 420" in executed)
+        assertFalse(executed.any { it.contains("reset") })
     }
 }

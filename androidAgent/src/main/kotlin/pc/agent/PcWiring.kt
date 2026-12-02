@@ -171,6 +171,8 @@ class PcWiring(
     private var connectionJob: Job? = null
     @Volatile
     private var lastDiagnosis: ConnectionDiagnosis? = null
+    @Volatile
+    private var activeConfig: Pair<AgentConnectionConfig, String>? = null
 
     /**
      * 透過目前有效連線送出訊息（供遙測、事件與命令回應共用，以互斥鎖保護並發寫入）。
@@ -192,9 +194,14 @@ class PcWiring(
         deviceInfo: DeviceInfo,
         capabilities: List<String> = Capabilities.V2,
     ) {
+        val targetKey = config to deviceId
+        if (connectionJob?.isActive == true && activeConfig == targetKey) {
+            return
+        }
         stop()
         watchdog.reset()
         lastDiagnosis = null
+        activeConfig = targetKey
         connectionJob = scope.launch {
             watchdog.runForever(
                 onScheduleRetry = { attempt, delayMs, reason ->
@@ -230,8 +237,19 @@ class PcWiring(
         connectionJob?.cancel()
         connectionJob = null
         activeSession = null
+        activeConfig = null
         lastDiagnosis = null
         _state.value = ConnectionState.Disconnected
+    }
+
+    /**
+     * 釋放連線與底層 Ktor HttpClient 資源（於 Activity/Service 銷毀時呼叫）。
+     */
+    fun close() {
+        stop()
+        (transport as? KtorWsTransport)?.let { ktorTransport ->
+            runCatching { ktorTransport.closeClient() }
+        }
     }
 
     /**
