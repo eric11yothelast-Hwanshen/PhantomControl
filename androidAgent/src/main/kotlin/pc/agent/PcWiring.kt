@@ -46,8 +46,16 @@ sealed interface ConnectionState {
         val heartbeatMs: Int,
         val telemetryIntervalMs: Int = TelemetrySender.DEFAULT_INTERVAL_MS,
     ) : ConnectionState
-    data class AuthFailed(val reason: String) : ConnectionState
-    data class Reconnecting(val attempt: Int, val nextDelayMs: Long, val lastError: String?) : ConnectionState
+    data class AuthFailed(
+        val reason: String,
+        val diagnosis: ConnectionDiagnosis? = null,
+    ) : ConnectionState
+    data class Reconnecting(
+        val attempt: Int,
+        val nextDelayMs: Long,
+        val lastError: String?,
+        val diagnosis: ConnectionDiagnosis? = null,
+    ) : ConnectionState
 }
 
 /**
@@ -161,6 +169,8 @@ class PcWiring(
     private var activeSession: PcWsSession? = null
 
     private var connectionJob: Job? = null
+    @Volatile
+    private var lastDiagnosis: ConnectionDiagnosis? = null
 
     /**
      * 透過目前有效連線送出訊息（供遙測、事件與命令回應共用，以互斥鎖保護並發寫入）。
@@ -184,18 +194,25 @@ class PcWiring(
     ) {
         stop()
         watchdog.reset()
+        lastDiagnosis = null
         connectionJob = scope.launch {
             watchdog.runForever(
                 onScheduleRetry = { attempt, delayMs, reason ->
                     if (_state.value !is ConnectionState.AuthFailed) {
+                        val diag = lastDiagnosis ?: ConnectionDiagnostics.classify(
+                            rawReason = reason,
+                            port = config.port,
+                        )
                         _state.value = ConnectionState.Reconnecting(
                             attempt = attempt,
                             nextDelayMs = delayMs,
                             lastError = reason,
+                            diagnosis = diag,
                         )
                     }
                 },
                 sessionRunner = {
+                    lastDiagnosis = null
                     runSingleSession(config, deviceId, deviceInfo, capabilities)
                 },
             )
@@ -213,6 +230,7 @@ class PcWiring(
         connectionJob?.cancel()
         connectionJob = null
         activeSession = null
+        lastDiagnosis = null
         _state.value = ConnectionState.Disconnected
     }
 
@@ -227,7 +245,15 @@ class PcWiring(
     ): String? {
         val url = "ws://${config.host}:${config.port}/pc"
         _state.value = ConnectionState.Connecting
-        val session = transport.connect(url)
+        val session = try {
+            transport.connect(url)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val diag = ConnectionDiagnostics.classify(throwable = e, port = config.port)
+            lastDiagnosis = diag
+            return diag.summary
+        }
 
         try {
             _state.value = ConnectionState.Authenticating
@@ -246,21 +272,28 @@ class PcWiring(
                 val closeCode = session.closeCode()
                 if (closeCode == CLOSE_CODE_AUTH_DENIED) {
                     val reason = "驗證失敗（Token 無效，4401）"
-                    _state.value = ConnectionState.AuthFailed(reason)
+                    val diag = ConnectionDiagnostics.classify(closeCode = closeCode, rawReason = reason, port = config.port)
+                    lastDiagnosis = diag
+                    _state.value = ConnectionState.AuthFailed(reason, diag)
                     return reason
                 }
-                return "伺服器在握手完成前關閉連線（code=$closeCode）"
+                val reason = "伺服器在握手完成前關閉連線（code=$closeCode）"
+                lastDiagnosis = ConnectionDiagnostics.classify(closeCode = closeCode, rawReason = reason, port = config.port)
+                return reason
             }
 
             when (val firstMsg = EnvelopeCodec.decode(firstRaw)) {
                 is ServerWelcome -> {
                     if (!firstMsg.ok) {
                         val reason = "伺服器拒絕註冊（server.welcome.ok=false）"
-                        _state.value = ConnectionState.AuthFailed(reason)
+                        val diag = ConnectionDiagnostics.classify(rawReason = reason, port = config.port)
+                        lastDiagnosis = diag
+                        _state.value = ConnectionState.AuthFailed(reason, diag)
                         session.close()
                         return reason
                     }
                     watchdog.reset()
+                    lastDiagnosis = null
                     activeSession = session
                     _state.value = ConnectionState.Connected(
                         serverVersion = firstMsg.serverVersion,

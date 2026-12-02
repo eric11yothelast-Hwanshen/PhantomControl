@@ -103,6 +103,8 @@ fun main() = application {
             writeDesktopClipboard = { text -> clipboardMonitor.writeText(text) },
         )
     }
+    val mdnsAdvertiser = remember { pc.core.MdnsAdvertiser() }
+    val serverName = remember { pc.core.LocalNetworkInfo.getHostDisplayName() }
     val server = remember {
         PcServer(
             tokenStore = tokenStore,
@@ -115,6 +117,8 @@ fun main() = application {
             onKeyPressed = { evt -> keyMapperService.onDeviceKeyPressed(evt) },
             onAgentChunk = { chunk -> fileDownloadAssembler.onChunk(chunk) },
             onAgentChunkEnd = { end -> fileDownloadAssembler.onChunkEnd(end) },
+            mdnsAdvertiser = mdnsAdvertiser,
+            serverNameProvider = { serverName },
         )
     }
     val sceneConfigStore = remember { SceneConfigStore() }
@@ -129,10 +133,23 @@ fun main() = application {
     val appScope = rememberCoroutineScope()
 
     var running by remember { mutableStateOf(false) }
+    var startError by remember { mutableStateOf<String?>(null) }
+    var lanAddresses by remember { mutableStateOf(pc.core.LocalNetworkInfo.listLanIpv4Addresses()) }
+
+    fun tryStartServer() {
+        lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
+        val result = runCatching { server.start(wait = false) }
+        if (result.isSuccess) {
+            running = true
+            startError = null
+        } else {
+            running = false
+            startError = server.lastStartError ?: result.exceptionOrNull()?.message ?: "伺服器啟動失敗"
+        }
+    }
 
     DisposableEffect(Unit) {
-        server.start(wait = false)
-        running = true
+        tryStartServer()
         focusSession.startTicker(appScope)
         processWatcher.start(
             scope = appScope,
@@ -183,6 +200,8 @@ fun main() = application {
         val focusState by focusSession.state.collectAsState()
         var currentPage by remember { mutableStateOf(AppPage.DASHBOARD) }
         var showToken by remember { mutableStateOf(false) }
+        var showQrDialog by remember { mutableStateOf(false) }
+        val connectedDeviceCount = devices.count { it.status == pc.core.DeviceStatus.ONLINE }
 
         MaterialTheme(colorScheme = darkColorScheme()) {
             Surface(
@@ -192,21 +211,36 @@ fun main() = application {
                 Column(modifier = Modifier.fillMaxSize()) {
                     ServerTopBar(
                         running = running,
-                        host = config.listenHost,
+                        startError = startError,
+                        lanAddresses = lanAddresses,
                         port = config.port,
+                        connectedDeviceCount = connectedDeviceCount,
                         token = token,
                         showToken = showToken,
                         onToggleShowToken = { showToken = !showToken },
+                        onShowQr = {
+                            lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
+                            showQrDialog = true
+                        },
                         onToggleServer = {
                             if (running) {
                                 server.stop()
                                 running = false
+                                startError = null
                             } else {
-                                server.start(wait = false)
-                                running = true
+                                tryStartServer()
                             }
                         },
                     )
+                    if (showQrDialog) {
+                        QrPairingDialog(
+                            serverName = serverName,
+                            lanAddresses = lanAddresses,
+                            port = config.port,
+                            token = token,
+                            onDismiss = { showQrDialog = false },
+                        )
+                    }
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxSize()) {
                         NavigationRail(modifier = Modifier.fillMaxHeight().width(88.dp)) {
@@ -323,13 +357,23 @@ fun main() = application {
 @Composable
 private fun ServerTopBar(
     running: Boolean,
-    host: String,
+    startError: String?,
+    lanAddresses: List<pc.core.LanAddress>,
     port: Int,
+    connectedDeviceCount: Int,
     token: String,
     showToken: Boolean,
     onToggleShowToken: () -> Unit,
+    onShowQr: () -> Unit,
     onToggleServer: () -> Unit,
 ) {
+    val primaryIp = lanAddresses.firstOrNull()?.ipv4
+    val deviceSummary = if (connectedDeviceCount > 0) {
+        "已連線 $connectedDeviceCount 台裝置"
+    } else {
+        "尚未有裝置連線"
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -338,15 +382,57 @@ private fun ServerTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "幻控 PhantomControl",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = if (running) "WS：ws://$host:$port/pc（API 僅限 127.0.0.1）" else "伺服器已停止",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "幻控 PhantomControl",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = deviceSummary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (connectedDeviceCount > 0) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            when {
+                startError != null -> {
+                    Text(
+                        text = startError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                running && primaryIp != null -> {
+                    Text(
+                        text = "$primaryIp（手機請填這個）｜埠號：$port｜若連不上請確認防火牆已放行",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                running -> {
+                    Text(
+                        text = "伺服器執行中（埠號 $port），找不到區網 IPv4，請確認已連上 Wi-Fi",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                else -> {
+                    Text(
+                        text = "伺服器已停止",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
         }
 
         Row(
@@ -360,6 +446,9 @@ private fun ServerTopBar(
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
+            }
+            Button(onClick = onShowQr) {
+                Text("顯示配對 QR")
             }
             OutlinedButton(onClick = onToggleShowToken) {
                 Text(if (showToken) "隱藏 Token" else "顯示 Token")

@@ -14,11 +14,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,14 +31,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import pc.agent.AgentConnectionConfig
+import pc.agent.ConnectionDiagnostics
 import pc.agent.ConnectionState
+import pc.agent.DiscoveryState
+import pc.agent.MdnsDiscoveryController
 import pc.agent.ShizukuStatus
+import pc.agent.WifiNetworkStatus
 
 /**
  * 幻控 Android Agent 深色主畫面：
  * - 三段 Shizuku 狀態引導（未安裝／未啟動／已授權就緒）
- * - Server 即時連線狀態
- * - 連線設定區（Host、Port、Token）
+ * - Server 即時連線狀態與連線診斷（Wi-Fi、同網段檢查、錯誤分流與修復引導）
+ * - 連線設定區（掃描 QR 快速配對、自動搜尋電腦、手動輸入 Host/Port/Token）
  */
 @Composable
 fun PhantomAgentApp(
@@ -44,10 +50,18 @@ fun PhantomAgentApp(
     shizukuStatus: ShizukuStatus,
     connectionState: ConnectionState,
     savedConfig: AgentConnectionConfig,
+    wifiStatus: WifiNetworkStatus = WifiNetworkStatus(),
+    discoveryState: DiscoveryState = DiscoveryState.Idle,
+    qrFeedback: String? = null,
+    cameraPermissionDenied: Boolean = false,
     onInstallShizuku: () -> Unit,
     onStartOrAuthorizeShizuku: () -> Unit,
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
     onDisconnect: () -> Unit,
+    onScanQr: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
+    onStartDiscovery: () -> Unit = {},
+    onStopDiscovery: () -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit = {},
 ) {
     MaterialTheme(colorScheme = darkColorScheme()) {
@@ -60,10 +74,18 @@ fun PhantomAgentApp(
                 shizukuStatus = shizukuStatus,
                 connectionState = connectionState,
                 savedConfig = savedConfig,
+                wifiStatus = wifiStatus,
+                discoveryState = discoveryState,
+                qrFeedback = qrFeedback,
+                cameraPermissionDenied = cameraPermissionDenied,
                 onInstallShizuku = onInstallShizuku,
                 onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
                 onSaveAndConnect = onSaveAndConnect,
                 onDisconnect = onDisconnect,
+                onScanQr = onScanQr,
+                onOpenAppSettings = onOpenAppSettings,
+                onStartDiscovery = onStartDiscovery,
+                onStopDiscovery = onStopDiscovery,
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
             )
         }
@@ -76,10 +98,18 @@ fun HomeScreen(
     shizukuStatus: ShizukuStatus,
     connectionState: ConnectionState,
     savedConfig: AgentConnectionConfig,
+    wifiStatus: WifiNetworkStatus = WifiNetworkStatus(),
+    discoveryState: DiscoveryState = DiscoveryState.Idle,
+    qrFeedback: String? = null,
+    cameraPermissionDenied: Boolean = false,
     onInstallShizuku: () -> Unit,
     onStartOrAuthorizeShizuku: () -> Unit,
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
     onDisconnect: () -> Unit,
+    onScanQr: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
+    onStartDiscovery: () -> Unit = {},
+    onStopDiscovery: () -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit = {},
 ) {
     Column(
@@ -107,11 +137,21 @@ fun HomeScreen(
 
         ConnectionStatusCard(
             state = connectionState,
+            serverName = savedConfig.serverName,
+            targetHost = savedConfig.host,
+            wifiStatus = wifiStatus,
             onDisconnect = onDisconnect,
         )
 
         SettingsSection(
             initialConfig = savedConfig,
+            discoveryState = discoveryState,
+            qrFeedback = qrFeedback,
+            cameraPermissionDenied = cameraPermissionDenied,
+            onScanQr = onScanQr,
+            onOpenAppSettings = onOpenAppSettings,
+            onStartDiscovery = onStartDiscovery,
+            onStopDiscovery = onStopDiscovery,
             onSaveAndConnect = onSaveAndConnect,
         )
 
@@ -178,16 +218,27 @@ private fun ShizukuStatusCard(
 @Composable
 private fun ConnectionStatusCard(
     state: ConnectionState,
+    serverName: String,
+    targetHost: String,
+    wifiStatus: WifiNetworkStatus,
     onDisconnect: () -> Unit,
 ) {
+    val connectedTitle = if (serverName.isNotBlank()) "已連線至 $serverName" else "已連線"
     val label = when (state) {
         is ConnectionState.Disconnected -> "未連線"
         is ConnectionState.Connecting -> "正在連線至桌面伺服器…"
         is ConnectionState.Authenticating -> "正在進行 Token 驗證…"
-        is ConnectionState.Connected -> "已連線（Server ${state.serverVersion ?: "未知"}，心跳 ${state.heartbeatMs}ms）"
-        is ConnectionState.AuthFailed -> "驗證失敗：${state.reason}"
+        is ConnectionState.Connected -> "$connectedTitle（Server ${state.serverVersion ?: "未知"}，心跳 ${state.heartbeatMs}ms）"
+        is ConnectionState.AuthFailed -> "驗證失敗：${state.diagnosis?.summary ?: state.reason}"
         is ConnectionState.Reconnecting -> "重連中（第 ${state.attempt} 次，${state.nextDelayMs / 1000}s 後重試）"
     }
+
+    val diagnosis = when (state) {
+        is ConnectionState.AuthFailed -> state.diagnosis
+        is ConnectionState.Reconnecting -> state.diagnosis
+        else -> null
+    }
+    val sameSubnet = ConnectionDiagnostics.isSameLanSubnet(wifiStatus.localIpv4, targetHost)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -200,12 +251,54 @@ private fun ConnectionStatusCard(
             Text(text = "桌面伺服器連線", style = MaterialTheme.typography.titleMedium)
             Text(
                 text = label,
-                color = if (state is ConnectionState.AuthFailed) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
+                color = when (state) {
+                    is ConnectionState.AuthFailed -> MaterialTheme.colorScheme.error
+                    is ConnectionState.Connected -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
                 },
             )
+
+            if (wifiStatus.isNetworkLost) {
+                Text(
+                    text = "Wi-Fi 斷線，等網路回來會自動重連",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                val wifiText = if (wifiStatus.isWifiConnected) {
+                    "Wi-Fi 已連線（手機 IP：${wifiStatus.localIpv4 ?: "取得中"}）"
+                } else {
+                    "目前未連上 Wi-Fi（請確認手機與電腦在同一個區域網路）"
+                }
+                Text(
+                    text = wifiText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (sameSubnet == false && state !is ConnectionState.Connected) {
+                Text(
+                    text = "提醒：手機 IP（${wifiStatus.localIpv4}）與目標電腦（$targetHost）似乎不在同一個 Wi-Fi 網段。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            if (diagnosis != null) {
+                HorizontalDivider()
+                Text(
+                    text = "原因：${diagnosis.summary}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Text(
+                    text = "怎麼修：${diagnosis.howToFix}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             if (state !is ConnectionState.Disconnected) {
                 OutlinedButton(onClick = onDisconnect) {
                     Text(text = "中斷連線")
@@ -218,11 +311,19 @@ private fun ConnectionStatusCard(
 @Composable
 fun SettingsSection(
     initialConfig: AgentConnectionConfig,
+    discoveryState: DiscoveryState = DiscoveryState.Idle,
+    qrFeedback: String? = null,
+    cameraPermissionDenied: Boolean = false,
+    onScanQr: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
+    onStartDiscovery: () -> Unit = {},
+    onStopDiscovery: () -> Unit = {},
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
 ) {
     var host by remember(initialConfig.host) { mutableStateOf(initialConfig.host) }
     var portText by remember(initialConfig.port) { mutableStateOf(initialConfig.port.toString()) }
     var token by remember(initialConfig.authToken) { mutableStateOf(initialConfig.authToken) }
+    var serverName by remember(initialConfig.serverName) { mutableStateOf(initialConfig.serverName) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -233,6 +334,118 @@ fun SettingsSection(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(text = "連線設定", style = MaterialTheme.typography.titleMedium)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onScanQr,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("掃描 QR 快速配對")
+                }
+                val isSearching = discoveryState is DiscoveryState.Searching
+                OutlinedButton(
+                    onClick = if (isSearching) onStopDiscovery else onStartDiscovery,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (isSearching) "停止搜尋" else "自動搜尋電腦")
+                }
+            }
+
+            if (!qrFeedback.isNullOrBlank()) {
+                Text(
+                    text = qrFeedback,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                if (cameraPermissionDenied) {
+                    OutlinedButton(onClick = onOpenAppSettings) {
+                        Text("前往系統設定開啟相機權限")
+                    }
+                }
+            }
+
+            when (discoveryState) {
+                is DiscoveryState.Idle -> Unit
+
+                is DiscoveryState.Searching -> {
+                    Text(
+                        text = if (discoveryState.servers.isEmpty()) {
+                            "正在搜尋同一 Wi-Fi 下的電腦…"
+                        } else {
+                            "已找到以下電腦（點選自動填入 IP 與埠號）："
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    discoveryState.servers.forEach { srv ->
+                        OutlinedButton(
+                            onClick = {
+                                host = srv.host
+                                portText = srv.port.toString()
+                                serverName = srv.displayName
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("${srv.displayName}（${srv.host}:${srv.port}）")
+                        }
+                    }
+                }
+
+                is DiscoveryState.Completed -> {
+                    Text(
+                        text = "搜尋完成（點選自動填入，Token 請掃 QR 或手動貼上）：",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    discoveryState.servers.forEach { srv ->
+                        OutlinedButton(
+                            onClick = {
+                                host = srv.host
+                                portText = srv.port.toString()
+                                serverName = srv.displayName
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("${srv.displayName}（${srv.host}:${srv.port}）")
+                        }
+                    }
+                }
+
+                is DiscoveryState.TimedOut -> {
+                    Text(
+                        text = MdnsDiscoveryController.TIMEOUT_MESSAGE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                is DiscoveryState.Error -> {
+                    Text(
+                        text = discoveryState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
+            if (serverName.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "目標電腦：$serverName",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    TextButton(onClick = { serverName = "" }) {
+                        Text("清除名稱")
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = host,
@@ -267,6 +480,7 @@ fun SettingsSection(
                     host = host.trim(),
                     port = parsedPort,
                     authToken = token.trim(),
+                    serverName = serverName.trim(),
                 )
                 Button(
                     onClick = { onSaveAndConnect(candidate) },

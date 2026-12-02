@@ -38,4 +38,8 @@ Name: "{autoprograms}\PhantomControl"; Filename: "{app}\PhantomControl.exe"
 Name: "{autodesktop}\PhantomControl"; Filename: "{app}\PhantomControl.exe"; Tasks: desktopicon
 
 [Run]
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""PhantomControl WS"" dir=in action=allow protocol=TCP localport=48071"; Flags: runhidden; StatusMsg: "Configuring Windows Firewall..."
 Filename: "{app}\PhantomControl.exe"; Description: "{cm:LaunchProgram,PhantomControl}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""PhantomControl WS"""; Flags: runhidden; RunOnceId: "RemovePhantomControlFirewallRule"
