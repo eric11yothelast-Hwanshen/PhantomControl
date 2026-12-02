@@ -115,11 +115,15 @@ fun PhantomAgentApp(
     shizukuStatus: ShizukuStatus,
     connectionState: ConnectionState,
     savedConfig: AgentConnectionConfig,
-    languageMode: AppLanguageMode = AppLanguageMode.SYSTEM,
+    preferences: pc.agent.AgentPreferences = pc.agent.AgentPreferences(),
     wifiStatus: WifiNetworkStatus = WifiNetworkStatus(),
     discoveryState: DiscoveryState = DiscoveryState.Idle,
     qrFeedback: QrFeedbackState = QrFeedbackState.None,
+    onUpdatePreferences: (pc.agent.AgentPreferences) -> Unit = {},
     onSelectLanguage: (AppLanguageMode) -> Unit = {},
+    onClearToken: () -> Unit = {},
+    onResetDefaults: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
     onInstallShizuku: () -> Unit,
     onStartOrAuthorizeShizuku: () -> Unit,
     onSaveAndConnect: (AgentConnectionConfig) -> Unit,
@@ -132,82 +136,95 @@ fun PhantomAgentApp(
 ) {
     val context = LocalContext.current
     val systemReduceMotion = remember(context) { PhantomDesignTokens.isSystemReduceMotion(context) }
-    var themeMode by rememberSaveable { mutableStateOf(AgentThemeMode.DARK) }
-    var dynamicColor by rememberSaveable { mutableStateOf(true) }
-    var userReduceMotion by rememberSaveable { mutableStateOf(false) }
-    val reduceMotion = systemReduceMotion || userReduceMotion
+    val reduceMotion = systemReduceMotion || preferences.reduceMotion
     var selectedTab by rememberSaveable { mutableStateOf(AgentTab.DASHBOARD) }
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+    val scaledDensity = remember(baseDensity, preferences.fontScale) {
+        androidx.compose.ui.unit.Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * preferences.fontScale,
+        )
+    }
 
-    PhantomAgentTheme(
-        themeMode = themeMode,
-        dynamicColor = dynamicColor,
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides scaledDensity,
     ) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            bottomBar = {
-                NavigationBar {
-                    AgentTab.entries.forEach { tab ->
-                        val label = stringResource(tab.labelRes)
-                        NavigationBarItem(
-                            selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
-                            icon = { Icon(tab.icon, contentDescription = label) },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-            },
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = {
-                        if (reduceMotion) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            fadeIn(PhantomDesignTokens.pageSpring()) togetherWith fadeOut(PhantomDesignTokens.pageSpring())
+        PhantomAgentTheme(
+            themeMode = preferences.themeMode,
+            dynamicColor = preferences.dynamicColor,
+            cardCornerDp = preferences.cardCornerDp,
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                contentWindowInsets = WindowInsets.safeDrawing,
+                bottomBar = {
+                    NavigationBar {
+                        AgentTab.entries.forEach { tab ->
+                            val label = stringResource(tab.labelRes)
+                            NavigationBarItem(
+                                selected = selectedTab == tab,
+                                onClick = { selectedTab = tab },
+                                icon = { Icon(tab.icon, contentDescription = label) },
+                                label = { Text(label) },
+                            )
                         }
-                    },
-                    label = "agent_tab_transition",
-                ) { tab ->
-                    when (tab) {
-                        AgentTab.DASHBOARD -> HomeScreen(
-                            deviceId = deviceId,
-                            shizukuStatus = shizukuStatus,
-                            connectionState = connectionState,
-                            savedConfig = savedConfig,
-                            wifiStatus = wifiStatus,
-                            discoveryState = discoveryState,
-                            qrFeedback = qrFeedback,
-                            reduceMotion = reduceMotion,
-                            onInstallShizuku = onInstallShizuku,
-                            onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
-                            onSaveAndConnect = onSaveAndConnect,
-                            onDisconnect = onDisconnect,
-                            onScanQr = onScanQr,
-                            onOpenAppSettings = onOpenAppSettings,
-                            onStartDiscovery = onStartDiscovery,
-                            onStopDiscovery = onStopDiscovery,
-                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                        )
+                    }
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                fadeIn(PhantomDesignTokens.pageSpring()) togetherWith fadeOut(PhantomDesignTokens.pageSpring())
+                            }
+                        },
+                        label = "agent_tab_transition",
+                    ) { tab ->
+                        when (tab) {
+                            AgentTab.DASHBOARD -> HomeScreen(
+                                deviceId = deviceId,
+                                shizukuStatus = shizukuStatus,
+                                connectionState = connectionState,
+                                savedConfig = savedConfig,
+                                wifiStatus = wifiStatus,
+                                discoveryState = discoveryState,
+                                qrFeedback = qrFeedback,
+                                reduceMotion = reduceMotion,
+                                onInstallShizuku = onInstallShizuku,
+                                onStartOrAuthorizeShizuku = onStartOrAuthorizeShizuku,
+                                onSaveAndConnect = onSaveAndConnect,
+                                onDisconnect = onDisconnect,
+                                onScanQr = onScanQr,
+                                onOpenAppSettings = onOpenAppSettings,
+                                onStartDiscovery = onStartDiscovery,
+                                onStopDiscovery = onStopDiscovery,
+                                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                            )
 
-                        AgentTab.SETTINGS -> QuickAppearanceSettingsScreen(
-                            languageMode = languageMode,
-                            themeMode = themeMode,
-                            dynamicColor = dynamicColor,
-                            reduceMotion = userReduceMotion,
-                            onSelectLanguage = onSelectLanguage,
-                            onSelectTheme = { themeMode = it },
-                            onToggleDynamicColor = { dynamicColor = it },
-                            onToggleReduceMotion = { userReduceMotion = it },
-                        )
+                            AgentTab.SETTINGS -> AgentSettingsScreen(
+                                preferences = preferences,
+                                savedConfig = savedConfig,
+                                deviceId = deviceId,
+                                shizukuStatus = shizukuStatus,
+                                connectionState = connectionState,
+                                reduceMotion = reduceMotion,
+                                onUpdatePreferences = onUpdatePreferences,
+                                onSelectLanguage = onSelectLanguage,
+                                onClearToken = onClearToken,
+                                onResetDefaults = onResetDefaults,
+                                onOpenBatterySettings = onOpenBatterySettings,
+                                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                            )
 
-                        AgentTab.ABOUT -> AgentAboutPreviewScreen()
+                            AgentTab.ABOUT -> AgentAboutPreviewScreen()
+                        }
                     }
                 }
             }

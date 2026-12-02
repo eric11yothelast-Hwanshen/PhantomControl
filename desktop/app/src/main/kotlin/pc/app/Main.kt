@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
@@ -44,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -62,6 +66,8 @@ import kotlinx.coroutines.launch
 import pc.core.ApkUploadSession
 import pc.core.ClipboardSyncService
 import pc.core.CommandRouter
+import pc.core.DesktopSettings
+import pc.core.DesktopSettingsStore
 import pc.core.DeviceManager
 import pc.core.FileDownloadAssembler
 import pc.core.FileTransferService
@@ -97,27 +103,30 @@ private enum class AppPage(
     KEYMAPPER("nav_key_mapper", "subtitle_key_mapper", Icons.Rounded.Keyboard),
     VDISPLAY("nav_virtual_display", "subtitle_virtual_display", Icons.Rounded.Cast),
     WAKELOCK("nav_wakelock", "subtitle_wakelock", Icons.Rounded.BatteryAlert),
+    SETTINGS("nav_settings", "subtitle_settings", Icons.Rounded.Settings),
 }
 
 /**
  * 幻控 PhantomControl 桌面戰情室主視窗：
  * - 視窗標題唯一顯示應用程式名稱（頂欄與內容區不重複顯示）。
  * - 左側導覽列採用 `material-icons-extended` 真實語意圖示。
- * - 頁面切換與視覺規範統一由 [PhantomDesignTokens] 控制。
+ * - 頁面切換、字級縮放與視覺規範統一由 [PhantomDesignTokens] 與 [DesktopSettingsStore] 控制。
  */
 fun main() = application {
     val configStore = remember { ServerConfigStore() }
     var config by remember { mutableStateOf(configStore.loadOrCreate()) }
-    remember(config.language) {
-        DesktopStrings.setLanguage(AppLanguage.fromCode(config.language))
+    val desktopSettingsStore = remember { DesktopSettingsStore() }
+    var desktopSettings by remember { mutableStateOf(desktopSettingsStore.loadOrCreate()) }
+    remember(desktopSettings.language) {
+        DesktopStrings.setLanguage(AppLanguage.fromCode(desktopSettings.language))
         true
     }
     val tokenStore = remember { TokenStore() }
-    val token = remember { tokenStore.getOrCreateToken() }
+    var token by remember { mutableStateOf(tokenStore.getOrCreateToken()) }
     val deviceManager = remember { DeviceManager() }
     val commandRouter = remember { CommandRouter(deviceManager) }
-    val telemetryStore = remember { TelemetryStore() }
-    val logcatBuffer = remember { LogcatBuffer() }
+    val telemetryStore = remember { TelemetryStore(realtimeCapacity = desktopSettings.telemetryMaxPoints) }
+    val logcatBuffer = remember { LogcatBuffer(capacityPerSubscription = desktopSettings.logcatMaxLines) }
     val fileDownloadAssembler = remember { FileDownloadAssembler() }
     val fileTransferService = remember { FileTransferService(deviceManager, commandRouter, fileDownloadAssembler) }
     val vDisplayManager = remember { VDisplayManager() }
@@ -125,7 +134,9 @@ fun main() = application {
     val keyMapperService = remember {
         KeyMapperService(
             commandRouter = commandRouter,
-            sendPcMediaKey = { action -> windowsHotkeyManager.sendMediaKey(action) },
+            sendPcMediaKey = { action ->
+                if (desktopSettings.globalHotkeysEnabled) windowsHotkeyManager.sendMediaKey(action) else false
+            },
         )
     }
     val clipboardMonitor = remember { DesktopClipboardMonitor() }
@@ -146,6 +157,7 @@ fun main() = application {
             telemetryStore = telemetryStore,
             logcatBuffer = logcatBuffer,
             config = config,
+            heartbeatIntervalMs = desktopSettings.heartbeatIntervalSec * 1_000L,
             onClipboardChanged = { evt -> clipboardSyncService.onDeviceClipboardChanged(evt) },
             onKeyPressed = { evt -> keyMapperService.onDeviceKeyPressed(evt) },
             onAgentChunk = { chunk -> fileDownloadAssembler.onChunk(chunk) },
@@ -168,8 +180,26 @@ fun main() = application {
     var running by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf<String?>(null) }
     var lanAddresses by remember { mutableStateOf(pc.core.LocalNetworkInfo.listLanIpv4Addresses()) }
-    var themeMode by remember { mutableStateOf(DesktopThemeMode.DARK) }
-    var reduceMotion by remember { mutableStateOf(false) }
+
+    fun applyDesktopSettings(updated: DesktopSettings) {
+        val clean = updated.normalized()
+        desktopSettings = clean
+        desktopSettingsStore.save(clean)
+        DesktopStrings.setLanguage(AppLanguage.fromCode(clean.language))
+        telemetryStore.updateMaxPoints(clean.telemetryMaxPoints)
+        logcatBuffer.updateCapacity(clean.logcatMaxLines)
+        val updatedCfg = config.copy(
+            port = clean.serverPort,
+            listenHost = clean.listenHost,
+            scrcpyPath = clean.scrcpyPath,
+            language = clean.language,
+        )
+        if (updatedCfg != config) {
+            config = updatedCfg
+            configStore.save(updatedCfg)
+        }
+        appScope.launch { clipboardSyncService.setEnabled(clean.clipboardSyncEnabled) }
+    }
 
     fun tryStartServer() {
         lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
@@ -185,7 +215,9 @@ fun main() = application {
     }
 
     DisposableEffect(Unit) {
-        tryStartServer()
+        if (desktopSettings.autoStartServer) {
+            tryStartServer()
+        }
         focusSession.startTicker(appScope)
         processWatcher.start(
             scope = appScope,
@@ -219,9 +251,21 @@ fun main() = application {
 
     val windowIcon = remember { AppBranding.loadAppIconPainter() }
     val currentLanguage by DesktopStrings.languageFlow.collectAsState()
+    val windowState = rememberWindowState(
+        width = if (desktopSettings.rememberWindowBounds) desktopSettings.windowWidthDp.dp else 1220.dp,
+        height = if (desktopSettings.rememberWindowBounds) desktopSettings.windowHeightDp.dp else 780.dp,
+    )
 
     Window(
         onCloseRequest = {
+            if (desktopSettings.rememberWindowBounds) {
+                desktopSettingsStore.save(
+                    desktopSettings.copy(
+                        windowWidthDp = windowState.size.width.value.toInt(),
+                        windowHeightDp = windowState.size.height.value.toInt(),
+                    ),
+                )
+            }
             focusSession.stopTicker()
             clipboardMonitor.stop()
             processWatcher.stop()
@@ -230,7 +274,7 @@ fun main() = application {
         },
         title = DesktopStrings.get("app_window_title", language = currentLanguage),
         icon = windowIcon,
-        state = rememberWindowState(width = 1220.dp, height = 780.dp),
+        state = windowState,
     ) {
         val devices by deviceManager.devices.collectAsState()
         val histories by telemetryStore.histories.collectAsState()
@@ -244,58 +288,61 @@ fun main() = application {
         val connectedDeviceCount = remember(devices) {
             devices.count { it.status == pc.core.DeviceStatus.ONLINE }
         }
+        val themeMode = DesktopThemeMode.fromCode(desktopSettings.themeMode)
+        val reduceMotion = desktopSettings.reduceMotion
+        val baseDensity = LocalDensity.current
+        val scaledDensity = remember(baseDensity, desktopSettings.fontScale) {
+            Density(baseDensity.density, fontScale = baseDensity.fontScale * desktopSettings.fontScale)
+        }
 
-        PhantomDesktopTheme(themeMode = themeMode) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background,
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    ServerTopBar(
-                        running = running,
-                        startError = startError,
-                        lanAddresses = lanAddresses,
-                        port = config.port,
-                        connectedDeviceCount = connectedDeviceCount,
-                        token = token,
-                        showToken = showToken,
-                        currentLanguage = currentLanguage,
-                        themeMode = themeMode,
-                        reduceMotion = reduceMotion,
-                        onCycleLanguage = {
-                            val next = when (currentLanguage) {
-                                AppLanguage.SYSTEM -> AppLanguage.ZH_TW
-                                AppLanguage.ZH_TW -> AppLanguage.EN
-                                AppLanguage.EN -> AppLanguage.SYSTEM
-                            }
-                            DesktopStrings.setLanguage(next)
-                            val updated = config.copy(language = next.code)
-                            config = updated
-                            configStore.save(updated)
-                        },
-                        onToggleTheme = {
-                            themeMode = if (themeMode == DesktopThemeMode.DARK) {
-                                DesktopThemeMode.LIGHT
-                            } else {
-                                DesktopThemeMode.DARK
-                            }
-                        },
-                        onToggleReduceMotion = { reduceMotion = !reduceMotion },
-                        onToggleShowToken = { showToken = !showToken },
-                        onShowQr = {
-                            lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
-                            showQrDialog = true
-                        },
-                        onToggleServer = {
-                            if (running) {
-                                server.stop()
-                                running = false
-                                startError = null
-                            } else {
-                                tryStartServer()
-                            }
-                        },
-                    )
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            PhantomDesktopTheme(themeMode = themeMode) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        ServerTopBar(
+                            running = running,
+                            startError = startError,
+                            lanAddresses = lanAddresses,
+                            port = config.port,
+                            connectedDeviceCount = connectedDeviceCount,
+                            token = token,
+                            showToken = showToken,
+                            currentLanguage = currentLanguage,
+                            themeMode = themeMode,
+                            reduceMotion = reduceMotion,
+                            onCycleLanguage = {
+                                val next = when (currentLanguage) {
+                                    AppLanguage.SYSTEM -> AppLanguage.ZH_TW
+                                    AppLanguage.ZH_TW -> AppLanguage.EN
+                                    AppLanguage.EN -> AppLanguage.SYSTEM
+                                }
+                                applyDesktopSettings(desktopSettings.copy(language = next.code))
+                            },
+                            onToggleTheme = {
+                                val nextTheme = if (themeMode == DesktopThemeMode.DARK) "light" else "dark"
+                                applyDesktopSettings(desktopSettings.copy(themeMode = nextTheme))
+                            },
+                            onToggleReduceMotion = {
+                                applyDesktopSettings(desktopSettings.copy(reduceMotion = !reduceMotion))
+                            },
+                            onToggleShowToken = { showToken = !showToken },
+                            onShowQr = {
+                                lanAddresses = pc.core.LocalNetworkInfo.listLanIpv4Addresses()
+                                showQrDialog = true
+                            },
+                            onToggleServer = {
+                                if (running) {
+                                    server.stop()
+                                    running = false
+                                    startError = null
+                                } else {
+                                    tryStartServer()
+                                }
+                            },
+                        )
                     if (showQrDialog) {
                         QrPairingDialog(
                             serverName = serverName,
@@ -435,6 +482,18 @@ fun main() = application {
                                                 devices = devices,
                                                 wakelockService = wakelockService,
                                             )
+
+                                            AppPage.SETTINGS -> SettingsPanel(
+                                                settings = desktopSettings,
+                                                lanAddresses = lanAddresses,
+                                                onUpdateSettings = { applyDesktopSettings(it) },
+                                                onRegenerateToken = {
+                                                    token = tokenStore.regenerateToken()
+                                                },
+                                                onResetDefaults = {
+                                                    applyDesktopSettings(desktopSettingsStore.resetToDefaults())
+                                                },
+                                            )
                                         }
                                     }
                                 }
@@ -443,6 +502,7 @@ fun main() = application {
                     }
                 }
             }
+        }
         }
     }
 }

@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var identity: DeviceIdentity
     private lateinit var settingsStore: AgentSettingsStore
+    private lateinit var preferencesStore: AgentPreferencesStore
     private lateinit var deviceInfoProvider: DeviceInfoProvider
     private lateinit var shizukuController: ShizukuController
     private lateinit var wiring: PcWiring
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private val deviceIdFlow = MutableStateFlow("")
     private val wifiStatusFlow = MutableStateFlow(WifiNetworkStatus())
     private val qrFeedbackFlow = MutableStateFlow<QrFeedbackState>(QrFeedbackState.None)
+    private val currentPrefsFlow = MutableStateFlow(AgentPreferences())
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -107,6 +109,7 @@ class MainActivity : ComponentActivity() {
 
         identity = DeviceIdentity.fromContext(this)
         settingsStore = AgentSettingsStore.fromContext(this)
+        preferencesStore = AgentPreferencesStore.fromContext(this)
         deviceInfoProvider = DeviceInfoProvider(this)
         shizukuController = ShizukuController(this)
         discoveryController = MdnsDiscoveryController(NsdDiscoveryBackend(this))
@@ -123,6 +126,7 @@ class MainActivity : ComponentActivity() {
         shizukuController.attachLogcatManager(logcatManager)
         shizukuController.attachFrameSender { msg -> wiring.sendMessage(msg) }
         shizukuController.attachClipboardEventHandler { text, deviceTs ->
+            if (!currentPrefsFlow.value.clipboardReportEnabled) return@attachClipboardEventHandler
             lifecycleScope.launch {
                 wiring.sendMessage(
                     pc.shared.protocol.EventClipboardChanged(
@@ -140,6 +144,7 @@ class MainActivity : ComponentActivity() {
             context = this,
             deviceIdProvider = { deviceIdFlow.value },
             onKeyPressed = { evt ->
+                if (!currentPrefsFlow.value.bluetoothMediaKeyEnabled) return@MediaKeySessionBridge
                 lifecycleScope.launch { wiring.sendMessage(evt) }
             },
         )
@@ -161,10 +166,18 @@ class MainActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
+            preferencesStore.preferencesFlow.collect { prefs ->
+                currentPrefsFlow.value = prefs
+                syncForegroundService(prefs.keepAliveForegroundService, wiring.state.value)
+            }
+        }
+
+        lifecycleScope.launch {
             wiring.state.collect { state ->
                 if (state !is ConnectionState.Connected) {
                     logcatManager.unsubscribeAll()
                 }
+                syncForegroundService(currentPrefsFlow.value.keepAliveForegroundService, state)
             }
         }
 
@@ -173,6 +186,7 @@ class MainActivity : ComponentActivity() {
             deviceIdProvider = { deviceIdFlow.value },
             collectTelemetry = { shizukuController.collectTelemetry() },
             sendFrame = { frame -> wiring.sendMessage(frame) },
+            intervalOverrideMsProvider = { currentPrefsFlow.value.telemetryIntervalSec * 1_000L },
         )
         telemetrySender.start(lifecycleScope)
         shizukuController.registerListeners()
@@ -189,9 +203,7 @@ class MainActivity : ComponentActivity() {
             val shizukuStatus by shizukuController.status.collectAsState()
             val connectionState by wiring.state.collectAsState()
             val savedConfig by settingsStore.configFlow.collectAsState(initial = AgentConnectionConfig())
-            val languageMode by settingsStore.languageModeFlow.collectAsState(
-                initial = AgentLocaleManager.readMirrorMode(this@MainActivity),
-            )
+            val preferences by preferencesStore.preferencesFlow.collectAsState(initial = AgentPreferences())
             val wifiStatus by wifiStatusFlow.collectAsState()
             val discoveryState by discoveryController.state.collectAsState()
             val qrFeedback by qrFeedbackFlow.collectAsState()
@@ -201,14 +213,30 @@ class MainActivity : ComponentActivity() {
                 shizukuStatus = shizukuStatus,
                 connectionState = connectionState,
                 savedConfig = savedConfig,
-                languageMode = languageMode,
+                preferences = preferences,
                 wifiStatus = wifiStatus,
                 discoveryState = discoveryState,
                 qrFeedback = qrFeedback,
+                onUpdatePreferences = { updated ->
+                    lifecycleScope.launch { preferencesStore.save(updated) }
+                },
                 onSelectLanguage = { mode ->
-                    lifecycleScope.launch { settingsStore.saveLanguageMode(mode) }
+                    lifecycleScope.launch {
+                        settingsStore.saveLanguageMode(mode)
+                        preferencesStore.save(preferences.copy(languageMode = mode))
+                    }
                     AgentLocaleManager.applyLanguage(this@MainActivity, mode)
                 },
+                onClearToken = {
+                    lifecycleScope.launch {
+                        settingsStore.save(savedConfig.copy(authToken = ""))
+                        wiring.stop()
+                    }
+                },
+                onResetDefaults = {
+                    lifecycleScope.launch { preferencesStore.resetDefaults() }
+                },
+                onOpenBatterySettings = ::openBatterySettings,
                 onInstallShizuku = ::openShizukuDownloadPage,
                 onStartOrAuthorizeShizuku = ::handleStartOrAuthorizeShizuku,
                 onSaveAndConnect = ::saveAndConnect,
@@ -349,6 +377,25 @@ class MainActivity : ComponentActivity() {
             Uri.fromParts("package", packageName, null),
         )
         runCatching { startActivity(intent) }
+    }
+
+    private fun syncForegroundService(enabled: Boolean, state: ConnectionState) {
+        if (!enabled) {
+            AgentForegroundService.stop(this)
+            return
+        }
+        val text = when (state) {
+            is ConnectionState.Connected -> getString(R.string.term_connected)
+            is ConnectionState.Reconnecting -> getString(R.string.conn_status_reconnecting, state.attempt, state.nextDelayMs / 1000)
+            is ConnectionState.Connecting -> getString(R.string.conn_status_connecting)
+            else -> getString(R.string.fgs_notif_running)
+        }
+        AgentForegroundService.startOrUpdate(this, text)
+    }
+
+    private fun openBatterySettings() {
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        runCatching { startActivity(intent) }.onFailure { openAppSettings() }
     }
 
     private fun handleStartOrAuthorizeShizuku() {

@@ -29,6 +29,7 @@ class TelemetrySender(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val delayFn: suspend (Long) -> Unit = { delay(it) },
+    private val intervalOverrideMsProvider: () -> Long? = { null },
 ) {
     private var job: Job? = null
 
@@ -37,8 +38,9 @@ class TelemetrySender(
         job = scope.launch {
             connectionState.collectLatest { state ->
                 if (state !is ConnectionState.Connected) return@collectLatest
-                val intervalMs = state.telemetryIntervalMs.toLong().coerceAtLeast(MIN_INTERVAL_MS)
                 while (isActive) {
+                    val intervalMs = (intervalOverrideMsProvider() ?: state.telemetryIntervalMs.toLong())
+                        .coerceAtLeast(MIN_INTERVAL_MS)
                     val startMs = clockMs()
                     val result = runCatching { collectTelemetry() }.getOrNull()
                     if (result != null) {
