@@ -288,6 +288,6 @@ class DesktopUpdater(
     companion object {
         const val REPO_SLUG: String = "eric11yothelast-Hwanshen/PhantomControl"
         const val REPO_URL: String = "https://github.com/eric11yothelast-Hwanshen/PhantomControl"
-        const val CURRENT_DESKTOP_VERSION: String = "0.1.1"
+        const val CURRENT_DESKTOP_VERSION: String = "0.2.0"
     }
 }

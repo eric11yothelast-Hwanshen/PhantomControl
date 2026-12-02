@@ -2,6 +2,52 @@
 
 本檔案遵循 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/) 格式，版本號遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- **連線快速配對與區網自動探索（P5-01）**
+  - 桌面端頂欄即時顯示本機 LAN IPv4、伺服器名稱與已連線裝置數，並新增「顯示配對 QR」對話框（含防火牆 `netsh` 指令一鍵複製）。
+  - 桌面端啟動時透過 JmDNS 廣播 `_phantomcontrol._tcp.`（TXT 僅含 `v=1` 與 `name`，嚴禁含 Token）；Android 端新增「自動搜尋電腦」（NSD，10 秒逾時）與「掃描 QR 配對」一秒填入位址、埠位與 Token。
+  - Windows Inno Setup 安裝檔自動新增／解除安裝時移除 TCP 48071 防火牆規則；Android 端新增 `NetworkCallback` 偵測 Wi-Fi 切換並即時喚醒重連與錯誤分流診斷。
+- **專屬應用程式圖標（P5-02）**
+  - 新增 Android Adaptive Icon（前景／背景／Android 13 Monochrome 主題圖示）與多解析度 Windows `.ico`（256/128/64/48/32/16），同步套用於桌面視窗、工作列與 Inno Setup 安裝檔。
+- **雙端多語系與熱切換（P5-04）**
+  - Android 端建立英文基底（`values/strings.xml`）與繁體中文（`values-zh-rTW/strings.xml`）資源層，支援系統／繁中／英文三態切換（API 33+ `LocaleManager`、API 29–32 設定重載）。
+  - 桌面端建立 `DesktopStrings` 即時熱切換資源層，雙端核心術語 1:1 對齊並採台灣用語。
+- **雙端完整設定頁與背景保活前景服務（P5-06）**
+  - Android 端新增 22+ 項設定（外觀與語言、連線與背景運作、功能與輸入、更新與診斷），並新增 `connectedDevice` 類型前景服務（避開 Android 15 `dataSync` 6 小時上限），支援背景穩定維持連線。
+  - 桌面端新增 20+ 項設定（支援分類收合、關鍵字搜尋、即時遙測／Logcat 環形緩衝上限調整、視窗尺寸記憶、Token 重新產生確認與一鍵複製防火牆指令）。
+- **雙端關於頁與程式內更新器（P5-07）**
+  - Android 與桌面端新增「關於」頁，支援從 GitHub Releases 檢查更新（Stable / Beta 通道分流）、下載進度顯示與 **fail-closed SHA-256 校驗**（缺少或校驗不符一律拒絕安裝並降級手動下載）；Android 端支援 `FileProvider` 安裝與未知來源權限引導，桌面端支援 `/CLOSEAPPLICATIONS` 獨立啟動安裝器。
+  - `release.yml` 自動為 `app-release.apk`、`app-debug.apk` 與 `PhantomControl-Setup-<版本>.exe` 產出並附掛 `.sha256` 校驗檔。
+- **新手引導、連線健康橫幅與通知節流（P5-08）**
+  - Android 端首次啟動顯示 4 步驟新手引導（含小米 10 秒高敏感倒數、Samsung Auto Blocker、OPPO／vivo 受限設定四廠牌分流，支援略過與設定頁重看）。
+  - 雙端新增置頂連線健康橫幅（斷線／重連中／防火牆疑慮即時提示）；Android 端新增斷線通知 24 小時節流去重與設定頁關鍵字搜尋。
+- **熄屏省電與效能／OEM 相容收斂（P5-09）**
+  - Android 端新增「熄屏省電模式」（預設開啟）：前景服務關閉且螢幕熄滅時，自動將遙測／心跳間隔放大為 3 倍。
+  - 強化 mDNS 探索「用完即停」（選取電腦、背景化 `onStop()`、逾時或首次發現皆立即釋放 NSD listener 與 `MulticastLock`）；完成零 GMS 依賴與四大廠牌＋Pixel 自檢。
+
+### Changed
+
+- **雙端介面視覺與互動全面改版（P5-05）**
+  - Android 端全面採用 `enableEdgeToEdge()` ＋ `WindowInsets.safeDrawing` 避開瀏海與導覽列，重構為「儀表板／設定／關於」三頁籤底部導覽與可展開 Shizuku 引導。
+  - 桌面端移除頂欄重複標題與 `take(2)` 假圖示，全面改用 `material-icons-extended` 真實語意圖示與每頁簡介橫幅，並修正儀表板 CPU 最大頻率顯示為 `0 MHz` 之問題。
+  - 統一雙端設計規格（16dp 卡片圓角、12dp 區段間距、draw-phase `graphicsLayer` 按壓縮放、`reduceMotion` 減少動畫開關、深／淺色與 Android 12+ 動態色彩）。
+
+### Fixed
+
+- **全功能健檢與遺留修復（P5-03）**
+  - `LogcatSessionManager` 改用 `Shizuku.newProcess` 取代一般進程 `ProcessBuilder`，確保高權限日誌擷取。
+  - 顯示維護 `wm size`／`wm density` 還原改為回寫變更前快照，不再誤用 `wm reset`。
+  - `desktop:mcp-server` 改為透過 loopback HTTP 閘道連線已啟動的桌面 `PcServer`，徹底解決埠位衝突並統一本地 API 權限保護。
+  - `TelemetryStore`（單機 300 筆上限）與 `LogcatBuffer`（預設 2000 行上限）全面套用環形上限；強化 `ShizukuController` binder 斷線清理重綁與 `PcWiring.start()` 冪等性。
+
+### 測試與驗證狀態
+
+- 自動化測試：202 tests（0 failed / 0 errors / 0 skipped）。
+- `release.yml` 乾跑驗證（`publish=false`）：`desktop`（Windows 安裝檔＋`.sha256`）與 `android`（Debug/Release APK 簽章驗證＋`.sha256`）皆綠燈通過。
+
 ## [0.1.1] - 2026-12-02
 
 ### Fixed
