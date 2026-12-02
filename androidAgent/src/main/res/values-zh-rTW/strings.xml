@@ -222,4 +222,8 @@
     <string name="pref_replay_onboarding_title">重看新手引導</string>
     <string name="pref_replay_onboarding_desc">再次檢視 4 步驟快速設定與各廠牌受限設定說明</string>
     <string name="btn_replay_onboarding">開啟引導</string>
+
+    <!-- P5-09：效能與電量優化 -->
+    <string name="pref_screen_off_power_save_title">熄屏省電模式</string>
+    <string name="pref_screen_off_power_save_desc">前景服務關閉且螢幕熄滅時，將遙測與心跳間隔放大為 3 倍以節省電量</string>
 </resources>

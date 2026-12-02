@@ -36,6 +36,7 @@ data class AgentPreferences(
     val autoCheckUpdate: Boolean = true,
     val updateChannel: String = DEFAULT_UPDATE_CHANNEL,
     val onboardingCompleted: Boolean = false,
+    val screenOffPowerSave: Boolean = true,
 ) {
     fun normalized(): AgentPreferences = copy(
         telemetryIntervalSec = if (telemetryIntervalSec in ALLOWED_TELEMETRY_SEC) telemetryIntervalSec else DEFAULT_TELEMETRY_INTERVAL_SEC,
@@ -87,6 +88,7 @@ class AgentPreferencesStore(
             autoCheckUpdate = prefs[KEY_AUTO_CHECK_UPDATE] ?: true,
             updateChannel = prefs[KEY_UPDATE_CHANNEL] ?: AgentPreferences.DEFAULT_UPDATE_CHANNEL,
             onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
+            screenOffPowerSave = prefs[KEY_SCREEN_OFF_POWER_SAVE] ?: true,
         ).normalized()
     }
 
@@ -111,6 +113,7 @@ class AgentPreferencesStore(
             prefs[KEY_AUTO_CHECK_UPDATE] = clean.autoCheckUpdate
             prefs[KEY_UPDATE_CHANNEL] = clean.updateChannel
             prefs[KEY_ONBOARDING_COMPLETED] = clean.onboardingCompleted
+            prefs[KEY_SCREEN_OFF_POWER_SAVE] = clean.screenOffPowerSave
         }
     }
 
@@ -136,6 +139,7 @@ class AgentPreferencesStore(
         val KEY_AUTO_CHECK_UPDATE = booleanPreferencesKey("auto_check_update")
         val KEY_UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val KEY_SCREEN_OFF_POWER_SAVE = booleanPreferencesKey("screen_off_power_save")
 
         fun fromContext(context: Context): AgentPreferencesStore =
             AgentPreferencesStore(context.applicationContext.agentPrefsDataStore)

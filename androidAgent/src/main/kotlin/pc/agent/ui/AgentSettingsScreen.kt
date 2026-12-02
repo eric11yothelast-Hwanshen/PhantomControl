@@ -259,6 +259,13 @@ fun AgentSettingsScreen(
                 onCheckedChange = { onUpdatePreferences(preferences.copy(keepAliveForegroundService = it)) },
             )
 
+            SettingSwitchRow(
+                title = stringResource(R.string.pref_screen_off_power_save_title),
+                subtitle = stringResource(R.string.pref_screen_off_power_save_desc),
+                checked = preferences.screenOffPowerSave,
+                onCheckedChange = { onUpdatePreferences(preferences.copy(screenOffPowerSave = it)) },
+            )
+
             HorizontalDivider()
             SettingBlockLabel(
                 stringResource(R.string.pref_battery_opt_title),

@@ -222,4 +222,8 @@
     <string name="pref_replay_onboarding_title">Replay Onboarding Guide</string>
     <string name="pref_replay_onboarding_desc">View the 4-step setup &amp; OEM guide again</string>
     <string name="btn_replay_onboarding">Open Guide</string>
+
+    <!-- P5-09: Battery & Power Optimization -->
+    <string name="pref_screen_off_power_save_title">Screen-Off Power Saving</string>
+    <string name="pref_screen_off_power_save_desc">Multiply telemetry/heartbeat interval by 3× when screen is off and foreground service is disabled</string>
 </resources>
